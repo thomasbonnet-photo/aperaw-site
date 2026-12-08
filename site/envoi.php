@@ -5,6 +5,7 @@ declare(strict_types=1);
 date_default_timezone_set('Europe/Paris');
 
 const DESTINATAIRE = 'aperawangers@gmail.com';
+const COPIES       = ['thbphotographie@gmail.com'];  // en copie, demandé par Thomas le 8 déc. 2026
 const EXPEDITEUR   = 'contact@aperawangers.fr';
 
 function retour(string $page): void {
@@ -102,12 +103,14 @@ if ($repondre_a !== '') {
 }
 
 mb_internal_encoding('UTF-8');
-@mail(
-    DESTINATAIRE,
-    mb_encode_mimeheader($sujet, 'UTF-8'),
-    implode("\n", $lignes),
-    implode("\r\n", $entetes),
-    '-f' . EXPEDITEUR
-);
+foreach (array_merge([DESTINATAIRE], COPIES) as $a) {
+    @mail(
+        $a,
+        mb_encode_mimeheader($sujet, 'UTF-8'),
+        implode("\n", $lignes),
+        implode("\r\n", $entetes),
+        '-f' . EXPEDITEUR
+    );
+}
 
 retour($page_merci);
