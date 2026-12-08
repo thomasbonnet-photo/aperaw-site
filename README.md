@@ -25,14 +25,16 @@ Pour regarder sans serveur : `python3 source/build.py --apercu`, puis ouvrir `ap
 - Pour publier une nouvelle version : dans le cPanel, Git Version Control › Gérer › « Pull or Deploy » : « Update from Remote », puis « Deploy HEAD Commit ».
 - Certificat SSL Let’s Encrypt installé dans le cPanel (renouvelé automatiquement par o2switch). Le site redirige toujours vers https://aperawangers.fr.
 
-## L’espace du bureau (les dates)
+## L’espace membre
 
-- Adresse : https://aperawangers.fr/espace/ — mot de passe du bureau (choisi par le bureau, jamais dans ce dépôt).
-- Ce qu’on y saisit (apéros, petits formats, workshops) s’affiche tout de suite sur la page Agenda et en haut de l’accueil ; une date passée disparaît toute seule.
-- Sans aucune date saisie, l’accueil annonce le prochain 2e mercredi du mois (19 h 30, WeForge).
-- Les données sont hors du site, dans `/home/both7533/aperaw-donnees/` (`dates.json`, l’accès, les sauvegardes) : une mise à jour du site ne les touche pas.
-- Le code : `source/_agenda.php` (lecture et mise en forme des dates), `source/espace/index.php` (l’espace), `source/dates-depart.json` (les dates de départ, utilisées tant que rien n’est saisi).
-- Mot de passe oublié : supprimer `acces.json` dans `aperaw-donnees` (gestionnaire de fichiers du cPanel), y créer `premiere-fois.txt` contenant une longue clé, puis ouvrir https://aperawangers.fr/espace/?cle=LA-CLE pour en choisir un nouveau.
+- Adresse : https://aperawangers.fr/espace/ — chaque membre a son compte (adhérer = avoir un compte). Le bureau voit en plus sa partie « Bureau ».
+- Chaque membre : accueil (prochain apéro et son numéro d’édition, adhésion), partage d’images de l’apéro (5 par personne, jusqu’à midi le jour même), rendez-vous et inscriptions, annuaire, profil avec photo.
+- Le bureau : tableau de bord, membres (demandes à accepter ou refuser, invitations, récap des profils, correction de la présentation seulement), dates et éditions, images de l’apéro (diaporama plein écran, zip), écrire aux membres, réunions du bureau (alerte par mail au bureau), documents de l’asso.
+- Les dates saisies s’affichent tout de suite sur la page Agenda et en haut de l’accueil ; une date passée disparaît toute seule. Sans date saisie, le site lit `source/dates-depart.json`, puis à défaut annonce le prochain 2e mercredi du mois.
+- Les données sont hors du site, dans `/home/both7533/aperaw-donnees/` : `membres.json`, `dates.json`, `inscriptions.json`, `reglages.json` (clé secrète, repère des éditions), `reunions.json`, `documents.json` et `documents/`, `photos/`, `partages/` (effacés un mois après l’apéro), `envois.json`, `sauvegardes/`. Une mise à jour du site ne les touche pas.
+- Le code : `source/_agenda.php` (dates), `source/espace/` : `_base.php` (données, connexion, images, mise en page), `_membre.php` (pages des membres), `_bureau.php` (pages du bureau), `index.php` (aiguillage et actions).
+- Plus aucun compte du bureau (cas extrême) : créer `premiere-fois.txt` dans `aperaw-donnees` avec une longue clé, puis ouvrir https://aperawangers.fr/espace/?cle=LA-CLE. Un mot de passe oublié, lui, se refait avec « Mot de passe oublié ».
+- Tester en local : `APERAW_DONNEES=/tmp/donnees APERAW_JOURNAL_MAILS=/tmp/mails.txt APERAW_SITE=http://127.0.0.1:8899 php -S 127.0.0.1:8899 -t site` après `python3 source/build.py`.
 
 ## À compléter
 
