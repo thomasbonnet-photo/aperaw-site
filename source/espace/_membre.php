@@ -417,7 +417,7 @@ function carte_membre(array $m, bool $lien_bureau = false): string
         $liens[] = '<a href="' . h($u) . '" target="_blank" rel="noopener nofollow">Site</a>';
     }
     return '<div class="membre-carte">' . avatar($m) . '<div class="nom">' . h(nom_complet($m)) . '</div>'
-        . (est_bureau($m) ? '<p><span class="tag rouge">Bureau</span></p>' : '')
+        . (est_bureau($m) ? '<p>' . tag_bureau($m) . '</p>' : '')
         . ($infos ? '<p class="quand">' . h(implode(' · ', $infos)) . '</p>' : '')
         . (($p['presentation'] ?? '') !== '' ? '<p>' . nl2br(h((string) $p['presentation'])) . '</p>' : '')
         . ($liens ? '<p class="mono">' . implode(' · ', $liens) . '</p>' : '')

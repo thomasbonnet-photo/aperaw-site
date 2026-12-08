@@ -11,6 +11,12 @@ const EXPEDITEUR = 'contact@aperawangers.fr';
 const VALIDITE_LIEN = 60 * 60 * 24 * 14;  // un lien d'invitation ou de mot de passe vaut 14 jours
 const PARTAGE_MAX = 5;                    // images par membre et par apéro
 const PARTAGE_GARDE_JOURS = 30;           // les images partagées sont effacées un mois après l'apéro
+const FONCTIONS = [                       // la fonction de chaque membre du bureau, affichée partout
+    'president' => 'Président', 'presidente' => 'Présidente',
+    'vice-president' => 'Vice-président', 'vice-presidente' => 'Vice-présidente',
+    'tresorier' => 'Trésorier', 'tresoriere' => 'Trésorière',
+    'secretaire' => 'Secrétaire',
+];
 const NIVEAUX_RETOUR = [                  // comme sur l'écran des soirées
     '1' => ['Je montre, c’est tout.', 'On regarde, on applaudit, pas de commentaire.'],
     '2' => ['Dites-moi ce qui marche.', 'Que du positif.'],
@@ -840,6 +846,20 @@ function fin_espace(array $m): ?array
     return null;
 }
 
+/** « Président », « Trésorière »… pour un membre du bureau ; « Bureau » sans fonction ; « Membre » sinon. */
+function titre_bureau(array $m): string
+{
+    if (!est_bureau($m)) {
+        return 'Membre';
+    }
+    return FONCTIONS[$m['fonction'] ?? ''] ?? 'Bureau';
+}
+
+function tag_bureau(array $m): string
+{
+    return est_bureau($m) ? '<span class="tag rouge">' . h(titre_bureau($m)) . '</span>' : '';
+}
+
 function signature_bureau(): string
 {
     return 'Le bureau d’Apé’RAW';
@@ -857,7 +877,8 @@ function relancer_cotisation(array $m, array $par): bool
     if ($fe) {
         $corps .= "\n\nSans cotisation, ton adhésion ne sera plus valable le " . date_simple($fe['date']) . ', et ton espace membre sera retiré, avec ta photo et tes images.';
     }
-    $corps .= "\n\nL’apéro, lui, reste gratuit et ouvert à tous. Merci de soutenir l’asso !\n\n" . $par['prenom'] . ', pour ' . mb_strtolower(substr(signature_bureau(), 0, 1)) . substr(signature_bureau(), 1);
+    $qui = isset(FONCTIONS[$par['fonction'] ?? '']) ? mb_strtolower(FONCTIONS[$par['fonction']]) . ' d’Apé’RAW' : 'pour le bureau d’Apé’RAW';
+    $corps .= "\n\nL’apéro, lui, reste gratuit et ouvert à tous. Merci de soutenir l’asso !\n\n" . $par['prenom'] . ', ' . $qui;
     $ok = envoyer_mail((string) $m['email'], 'Ta cotisation Apé’RAW', 'Bonjour ' . $m['prenom'] . ",\n\n" . $corps, (string) $par['email']);
     if ($ok) {
         modifier_membre((string) $m['id'], function (array &$x) use ($par) {
@@ -1165,7 +1186,7 @@ function page(string $titre, string $contenu, string $actif = ''): void
 <div class="app">
 <aside class="barre">
 ' . logo_html() . '<p class="sous-logo">Espace membre</p>
-<div class="qui">' . avatar($m) . '<div><small>' . (est_bureau($m) ? 'Bureau' : 'Membre') . '</small><b>' . h(nom_complet($m)) . '</b></div></div>
+<div class="qui">' . avatar($m) . '<div><small>' . h(titre_bureau($m)) . '</small><b>' . h(nom_complet($m)) . '</b></div></div>
 <details class="menu" open><summary class="mono">Menu</summary><nav aria-label="Menu de l’espace membre">' . $nav . '</nav></details>
 <div class="bas-barre"><a class="mono" href="' . h(agenda_lien('accueil')) . '">Le site</a><form method="post" action="/espace/"><input type="hidden" name="action" value="deconnexion">' . champ_jeton() . '<button type="submit" class="lien">Sortir</button></form></div>
 </aside>

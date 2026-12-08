@@ -10,7 +10,7 @@ function etat_membre(array $m): string
     if (($m['statut'] ?? '') === 'candidat') {
         return '<span class="tag rouge">Demande</span>';
     }
-    $t = est_bureau($m) ? '<span class="tag rouge">Bureau</span>' : '';
+    $t = tag_bureau($m);
     $t .= empty($m['hash']) ? '<span class="tag gris">Compte pas encore ouvert</span>' : '';
     $t .= cotisation_a_jour($m) ? '<span class="tag vert">À jour</span>' : '<span class="tag gris">Cotisation à régler</span>';
     return $t;
@@ -157,7 +157,7 @@ function page_recap(): void
     foreach (membres_actifs() as $m) {
         $p = $m['profil'] ?? [];
         $adh = $m['adhesion'] ?? [];
-        $lignes .= '<tr><td>' . avatar($m) . '<a href="?p=membre&amp;id=' . rawurlencode((string) $m['id']) . '">' . h(nom_complet($m)) . '</a>' . (est_bureau($m) ? ' <span class="tag rouge">Bureau</span>' : '') . '<br><span class="quand">' . h((string) ($p['ville'] ?? '')) . '</span></td>'
+        $lignes .= '<tr><td>' . avatar($m) . '<a href="?p=membre&amp;id=' . rawurlencode((string) $m['id']) . '">' . h(nom_complet($m)) . '</a>' . (est_bureau($m) ? ' ' . tag_bureau($m) : '') . '<br><span class="quand">' . h((string) ($p['ville'] ?? '')) . '</span></td>'
             . '<td>' . h((string) $m['email']) . '<br>' . h((string) ($p['telephone'] ?? '')) . '</td>'
             . '<td>' . h(implode(' · ', array_filter([PRATIQUES[$p['pratique'] ?? ''] ?? '', NIVEAUX[$p['niveau'] ?? ''] ?? '']))) . '</td>'
             . '<td>' . (($p['photos'] ?? 'oui') === 'non' ? '<strong>Non</strong>' : 'Oui') . '</td>'
@@ -214,6 +214,7 @@ function page_membre(array $moi, array $m, array $erreurs = []): void
 <div class="ligne">' . f_texte('depuis', 'Membre depuis', (string) ($adh['depuis'] ?? ''), 'date') . f_texte('jusqu_au', 'Cotisation payée jusqu’au', (string) ($adh['jusqu_au'] ?? ''), 'date', '', 'Par exemple le 31 décembre de l’année payée.') . '</div>
 ' . f_texte('note', 'Note du bureau (le membre ne la voit pas)', (string) ($adh['note'] ?? ''), 'text', 'maxlength="200" placeholder="Payé en espèces le 13 janvier…"') . '
 ' . f_choix('role', 'Rôle', ['membre' => 'Membre', 'bureau' => 'Bureau (voit et gère tout)'], (string) ($m['role'] ?? 'membre')) . '
+' . f_choix('fonction', 'Fonction au bureau', ['' => '—'] + FONCTIONS, (string) ($m['fonction'] ?? '')) . '
 <div class="boutons"><button type="submit" class="bouton plein">Enregistrer</button></div>
 </form>';
         $html .= '<div class="boutons">' . bouton_relance($m, 'membre');
@@ -259,6 +260,7 @@ function page_inviter(array $erreurs = []): void
 ' . f_texte('email', 'E-mail', champ('email', 120), 'email', 'required') . '
 <div class="ligne">' . f_texte('depuis', 'Membre depuis (facultatif)', champ('depuis', 10), 'date') . f_texte('jusqu_au', 'Cotisation payée jusqu’au (facultatif)', champ('jusqu_au', 10), 'date') . '</div>
 ' . f_choix('role', 'Rôle', ['membre' => 'Membre', 'bureau' => 'Bureau (voit et gère tout)'], (string) ($_POST['role'] ?? 'membre')) . '
+' . f_choix('fonction', 'Fonction au bureau (si bureau)', ['' => '—'] + FONCTIONS, (string) ($_POST['fonction'] ?? '')) . '
 <div class="boutons"><button type="submit" class="bouton plein">Inviter</button></div>
 </form>', 'membres');
 }

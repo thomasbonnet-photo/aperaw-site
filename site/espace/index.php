@@ -470,8 +470,9 @@ if ($methode === 'POST') {
                 page_inviter($erreurs);
             }
             $nid = nouvel_id('m');
-            modifier_membres(function (array &$liste) use ($nid, $prenom, $nom, $email, $role, $depuis, $jusqu, $moi) {
-                $liste[] = ['id' => $nid, 'email' => $email, 'prenom' => $prenom, 'nom' => $nom, 'role' => $role, 'statut' => 'actif',
+            $fonction = $role === 'bureau' && isset(FONCTIONS[$_POST['fonction'] ?? '']) ? (string) $_POST['fonction'] : '';
+            modifier_membres(function (array &$liste) use ($nid, $prenom, $nom, $email, $role, $fonction, $depuis, $jusqu, $moi) {
+                $liste[] = ['id' => $nid, 'email' => $email, 'prenom' => $prenom, 'nom' => $nom, 'role' => $role, 'fonction' => $fonction, 'statut' => 'actif',
                     'cree' => date('c'), 'valide' => ['le' => date('c'), 'par' => $moi['id']], 'profil' => ['photos' => 'oui', 'annuaire' => false],
                     'adhesion' => array_filter(['depuis' => $depuis !== '' ? $depuis : agenda_aujourdhui(), 'jusqu_au' => $jusqu])];
             });
@@ -523,9 +524,11 @@ if ($methode === 'POST') {
                 page_membre($moi, $m, $erreurs);
             }
             $note = champ('note', 200);
-            modifier_membre($id, function (array &$x) use ($depuis, $jusqu, $role, $note) {
+            $fonction = $role === 'bureau' && isset(FONCTIONS[$_POST['fonction'] ?? '']) ? (string) $_POST['fonction'] : '';
+            modifier_membre($id, function (array &$x) use ($depuis, $jusqu, $role, $note, $fonction) {
                 $x['adhesion'] = ['depuis' => $depuis, 'jusqu_au' => $jusqu, 'note' => $note];
                 $x['role'] = $role;
+                $x['fonction'] = $fonction;
             });
             aller('/espace/?p=membre&id=' . rawurlencode($id) . '&ok=membre');
             break;
