@@ -23,7 +23,7 @@ Pour regarder sans serveur : `python3 source/build.py --apercu`, puis ouvrir `ap
 - Le dépôt est cloné dans le cPanel (« Git Version Control ») dans `/home/both7533/aperaw-site`.
 - Le fichier `.cpanel.yml` copie le dossier `site/` dans `public_html`, le dossier du domaine aperawangers.fr. Le reste du dépôt (source, photos d’origine) n’est jamais en ligne.
 - Pour publier une nouvelle version : dans le cPanel, Git Version Control › Gérer › « Pull or Deploy » : « Update from Remote », puis « Deploy HEAD Commit ».
-- Quand le certificat SSL est en place, activer la redirection https dans `source/build.py` (bloc HTACCESS) et relancer la fabrication.
+- Certificat SSL Let’s Encrypt installé dans le cPanel (renouvelé automatiquement par o2switch). Le site redirige toujours vers https://aperawangers.fr.
 
 ## À compléter
 
