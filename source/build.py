@@ -10,7 +10,7 @@ from PIL import Image
 
 # ------------------------------------------------------------------ réglages
 SITE = 'https://aperawangers.fr'
-WHATSAPP = ''          # le lien d'invitation du groupe WhatsApp, quand on l'a
+WHATSAPP = 'https://chat.whatsapp.com/GCpqntLWd5C5Kh5hYCU9Ll'  # lien d'invitation du groupe
 INSTAGRAM = 'https://www.instagram.com/aperawangers/'
 EMAIL = 'aperawangers@gmail.com'
 

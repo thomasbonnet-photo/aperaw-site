@@ -5,7 +5,7 @@ declare(strict_types=1);
 date_default_timezone_set('Europe/Paris');
 
 const DESTINATAIRE = 'aperawangers@gmail.com';
-const EXPEDITEUR   = 'site@aperawangers.fr';
+const EXPEDITEUR   = 'contact@aperawangers.fr';
 
 function retour(string $page): void {
     header('Location: /' . $page, true, 303);

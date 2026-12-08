@@ -27,7 +27,5 @@ Pour regarder sans serveur : `python3 source/build.py --apercu`, puis ouvrir `ap
 
 ## À compléter
 
-- Le lien d’invitation du groupe WhatsApp (`WHATSAPP` dans `source/build.py`).
-- Le tarif et le nombre de places du workshop d’Eliya (page Agenda).
 - Les crédits des photographes (galerie).
 - Le lien HelloAsso, une fois l’association déclarée (page Adhérer).
