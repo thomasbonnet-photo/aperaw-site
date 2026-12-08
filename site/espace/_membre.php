@@ -90,7 +90,7 @@ function champs_profil(array $p): string
 function messages_ok(): string
 {
     $messages = [
-        'bienvenue' => 'Bienvenue ! Tu restes connecté 60 jours sur cet appareil.',
+        'bienvenue' => 'Bienvenue ! Par sécurité, tu es déconnecté après 2 heures sans activité, ou en fermant ton navigateur.',
         'profil' => 'Ton profil est enregistré.',
         'photo' => 'Ta photo est en place.',
         'photo-retiree' => 'Ta photo est retirée.',

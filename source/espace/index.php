@@ -215,7 +215,7 @@ if (!$moi) {
             page_nouveau_mdp($m, $t, []);
             break;
     }
-    page_connexion('', $p === 'membre' ? 'Connecte-toi pour voir cette demande.' : '');
+    page_connexion('', session_expiree() ? 'Tu as été déconnecté après 2 heures sans activité. Reconnecte-toi pour continuer.' : ($p === 'membre' ? 'Connecte-toi pour voir cette demande.' : ''));
 }
 
 // ======================================================================

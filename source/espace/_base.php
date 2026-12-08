@@ -5,7 +5,8 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/_agenda.php';
 
 const COOKIE = 'aperaw_membre';
-const DUREE = 60 * 60 * 24 * 60;          // on reste connecté 60 jours sur le même appareil
+const INACTIVITE = 2 * 3600;              // déconnecté après 2 heures sans rien faire dans l'espace
+const DUREE_MAX = 12 * 3600;              // et dans tous les cas 12 heures après la connexion
 const ESSAIS_MAX = 8;                     // essais ratés par quart d'heure et par adresse
 const EXPEDITEUR = 'contact@aperawangers.fr';
 const VALIDITE_LIEN = 60 * 60 * 24 * 14;  // un lien d'invitation ou de mot de passe vaut 14 jours
@@ -299,6 +300,21 @@ function signature(array $m, string $quoi): string
     return hash_hmac('sha256', $quoi, secret() . ($m['sel'] ?? '') . ($m['hash'] ?? ''));
 }
 
+/** Vrai si la personne avait une session, finie faute d'activité : on le lui dit sur la page de connexion. */
+function session_expiree(?bool $valeur = null): bool
+{
+    static $expiree = false;
+    if ($valeur !== null) {
+        $expiree = $valeur;
+    }
+    return $expiree;
+}
+
+/**
+ * Le membre connecté. Le cookie porte l'heure de connexion et celle de la dernière activité, signées :
+ * il ne vaut plus rien après INACTIVITE sans activité, ni DUREE_MAX après la connexion.
+ * C'est un cookie de session : il disparaît aussi quand on ferme le navigateur.
+ */
 function moi(): ?array
 {
     static $fait = false, $moi = null;
@@ -306,26 +322,40 @@ function moi(): ?array
         return $moi;
     }
     $fait = true;
-    if (!preg_match('/^(m[a-f0-9]{12})\.(\d+)\.([a-f0-9]{64})$/', (string) ($_COOKIE[COOKIE] ?? ''), $x)) {
+    if (!preg_match('/^(m[a-f0-9]{12})\.(\d+)\.(\d+)\.([a-f0-9]{64})$/', (string) ($_COOKIE[COOKIE] ?? ''), $x)) {
         return null;
     }
     $m = membre($x[1]);
-    if ($m === null || ($m['statut'] ?? '') !== 'actif' || empty($m['hash']) || (int) $x[2] < time()) {
+    if ($m === null || ($m['statut'] ?? '') !== 'actif' || empty($m['hash'])) {
         return null;
     }
-    if (!hash_equals(signature($m, 'connexion' . $x[1] . $x[2]), $x[3])) {
+    [$debut, $vu] = [(int) $x[2], (int) $x[3]];
+    if (!hash_equals(signature($m, 'connexion' . $x[1] . '.' . $debut . '.' . $vu), $x[4])) {
         return null;
     }
-    $moi = $m;
+    $maintenant = time();
+    if ($maintenant - $vu > INACTIVITE || $maintenant - $debut > DUREE_MAX) {
+        session_expiree(true);
+        deconnecter();
+        return null;
+    }
+    if ($maintenant - $vu > 60 && !headers_sent()) {
+        poser_cookie($m, $debut, $maintenant);
+    }
+    $moi = $m + ['_debut' => $debut];
     return $moi;
+}
+
+function poser_cookie(array $m, int $debut, int $vu): void
+{
+    setcookie(COOKIE, $m['id'] . '.' . $debut . '.' . $vu . '.' . signature($m, 'connexion' . $m['id'] . '.' . $debut . '.' . $vu), [
+        'path' => '/espace/', 'secure' => https(), 'httponly' => true, 'samesite' => 'Lax',
+    ]);
 }
 
 function connecter(array $m): void
 {
-    $fin = time() + DUREE;
-    setcookie(COOKIE, $m['id'] . '.' . $fin . '.' . signature($m, 'connexion' . $m['id'] . $fin), [
-        'expires' => $fin, 'path' => '/espace/', 'secure' => https(), 'httponly' => true, 'samesite' => 'Lax',
-    ]);
+    poser_cookie($m, time(), time());
 }
 
 function deconnecter(): void
@@ -336,7 +366,7 @@ function deconnecter(): void
 function jeton(): string
 {
     $m = moi();
-    return $m ? signature($m, 'formulaire' . (string) ($_COOKIE[COOKIE] ?? '')) : '';
+    return $m ? signature($m, 'formulaire' . $m['id'] . '.' . $m['_debut']) : '';
 }
 
 function champ_jeton(): string
