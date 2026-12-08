@@ -429,7 +429,7 @@ if ($methode === 'POST') {
                 $x['adhesion'] = ($x['adhesion'] ?? []) + ['depuis' => agenda_aujourdhui()];
             });
             $lien = creer_lien($id, 'invitation');
-            $ok = envoyer_mail((string) $m['email'], 'Bienvenue dans Apé’RAW !', "Bonjour {$m['prenom']},\n\nLe bureau a accepté ta demande d’adhésion : bienvenue dans Apé’RAW !\n\nChoisis ton mot de passe pour entrer dans l’espace membre (lien valable 14 jours) :\n$lien\n\nTu y trouveras ton profil, ton adhésion, le partage d’images de l’apéro, les inscriptions aux petits formats et aux workshops, et l’annuaire des membres.\nLa cotisation (15 € par an) se règle sur place, à l’apéro.\n\nÀ très vite,\nLe bureau d’Apé’RAW");
+            $ok = envoyer_mail((string) $m['email'], 'Bienvenue dans Apé’RAW !', "Bonjour {$m['prenom']},\n\nLe bureau a accepté ta demande d’adhésion : bienvenue dans Apé’RAW !\n\nChoisis ton mot de passe pour entrer dans l’espace membre (lien valable 14 jours) :\n$lien\n\nTu y trouveras ton profil, ton adhésion, le partage d’images de l’apéro, les inscriptions aux petits formats et aux workshops, et l’annuaire des membres.\nLa cotisation : " . cotisation_comment() . "\n\nÀ très vite,\nLe bureau d’Apé’RAW");
             aller('/espace/?p=membre&id=' . rawurlencode($id) . '&ok=' . ($ok ? 'accepte' : 'mail'));
             break;
 
@@ -617,6 +617,38 @@ if ($methode === 'POST') {
                 $r['edition'] = ['date' => $date, 'numero' => $numero];
             });
             aller('/espace/?p=editions&ok=editions');
+            break;
+
+        case 'relancer':
+            $m = membre($id);
+            $retour = (string) ($_POST['retour'] ?? '');
+            $url = $retour === 'bureau' ? '/espace/?p=bureau' : ($retour === 'membre' ? '/espace/?p=membre&id=' . rawurlencode($id) : '/espace/?p=membres');
+            if (!$m || ($m['statut'] ?? '') !== 'actif' || $id === $moi['id'] || cotisation_a_jour($m)) {
+                aller($url . '&ok=introuvable');
+            }
+            if (derniere_relance($m) === agenda_aujourdhui()) {
+                aller($url . '&ok=relance-deja');
+            }
+            aller($url . '&ok=' . (relancer_cotisation($m, $moi) ? 'relance' : 'mail'));
+            break;
+
+        case 'cotisation-reglages':
+            $ouverture = champ('ouverture', 10);
+            $lien = champ('lien', 300);
+            $erreurs = [];
+            if ($ouverture !== '' && !date_valide($ouverture)) {
+                $erreurs[] = 'La date n’est pas valide.';
+            }
+            if ($lien !== '' && !preg_match('#^https://#', $lien)) {
+                $erreurs[] = 'Le lien doit commencer par https://';
+            }
+            if ($erreurs) {
+                aller('/espace/?p=membres&ok=introuvable');
+            }
+            modifier_json('reglages.json', function (array &$r) use ($ouverture, $lien) {
+                $r['cotisation'] = array_filter(['ouverture' => $ouverture, 'lien' => $lien]);
+            });
+            aller('/espace/?p=membres&ok=cotisation#cotisations');
             break;
 
         case 'presences':

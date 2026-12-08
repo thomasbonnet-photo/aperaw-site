@@ -746,29 +746,149 @@ function retirer_membre_partout(string $id): void
     effacer_images_membre($id);
 }
 
-/** Le jour où l'espace d'un membre est retiré s'il ne renouvelle pas : un mois après la fin de son adhésion. '' si rien n'est prévu. */
+/** La même date, un mois plus tard (le 31 janvier donne le 28 février, pas le 3 mars). */
+function plus_un_mois(string $date): string
+{
+    $d = new DateTime($date);
+    $m = (clone $d)->modify('first day of next month');
+    $m->setDate((int) $m->format('Y'), (int) $m->format('n'), min((int) $d->format('j'), (int) $m->format('t')));
+    return $m->format('Y-m-d');
+}
+
+function plus_jours(string $date, int $n): string
+{
+    return (new DateTime($date))->modify(($n >= 0 ? '+' : '') . $n . ' days')->format('Y-m-d');
+}
+
+/** Les cotisations en ligne : ['ouverture' => date à partir de laquelle on peut payer, 'lien' => lien HelloAsso]. */
+function reglage_cotisation(): array
+{
+    return reglages()['cotisation'] ?? [];
+}
+
+function paiement_ouvert(): bool
+{
+    $c = reglage_cotisation();
+    return date_valide((string) ($c['ouverture'] ?? '')) && $c['ouverture'] <= agenda_aujourdhui() && ($c['lien'] ?? '') !== '';
+}
+
+/** Comment régler sa cotisation, en une phrase (texte simple, ou HTML pour les pages). */
+function cotisation_comment(bool $html = false): string
+{
+    $c = reglage_cotisation();
+    if (paiement_ouvert()) {
+        return $html ? '15 € par an, en ligne : <a href="' . h((string) $c['lien']) . '" target="_blank" rel="noopener">régler ma cotisation</a>.' : '15 € par an, en ligne : ' . $c['lien'];
+    }
+    $quand = date_valide((string) ($c['ouverture'] ?? '')) ? 'à partir du ' . date_simple((string) $c['ouverture']) : 'dès début 2027';
+    return '15 € par an, en ligne sur HelloAsso ' . $quand . ' : on t’enverra le lien. Rien à payer d’ici là.';
+}
+
+/** Adhésion finie : un mois plus tard, l'espace est retiré s'il n'est pas renouvelé. '' si rien n'est prévu. */
 function date_retrait(array $m): string
 {
     $fin = (string) ($m['adhesion']['jusqu_au'] ?? '');
     if (!date_valide($fin) || est_bureau($m) || ($m['statut'] ?? '') !== 'actif') {
         return '';
     }
-    $d = new DateTime($fin);
-    $mois = (clone $d)->modify('first day of next month');
-    $mois->setDate((int) $mois->format('Y'), (int) $mois->format('n'), min((int) $d->format('j'), (int) $mois->format('t')));
-    return $mois->modify('+1 day')->format('Y-m-d');
+    return plus_jours(plus_un_mois($fin), 1);
 }
 
-/** Adhésion finie, pas encore renouvelée : l'espace sera retiré à date_retrait(). */
+/** Adhésion finie, pas encore renouvelée. */
 function en_sursis(array $m): bool
 {
     return date_retrait($m) !== '' && (string) $m['adhesion']['jusqu_au'] < agenda_aujourdhui();
 }
 
 /**
- * Une fois par jour, à la première visite de l'espace : rappelle aux membres dont l'adhésion est finie
- * qu'il faut la renouveler, et retire l'espace de ceux qui ne l'ont pas renouvelée un mois après.
- * Le bureau n'est jamais retiré automatiquement.
+ * Jamais payé (hors bureau) : la première cotisation est due dans le mois qui suit l'entrée,
+ * ou l'ouverture des paiements en ligne si elle vient après. '' tant que les paiements ne sont pas ouverts.
+ */
+function limite_premiere_cotisation(array $m): string
+{
+    if (($m['statut'] ?? '') !== 'actif' || est_bureau($m) || date_valide((string) ($m['adhesion']['jusqu_au'] ?? ''))) {
+        return '';
+    }
+    $ouverture = (string) (reglage_cotisation()['ouverture'] ?? '');
+    if (!date_valide($ouverture)) {
+        return '';
+    }
+    $entree = (string) ($m['adhesion']['depuis'] ?? '');
+    if (!date_valide($entree)) {
+        $entree = substr((string) ($m['cree'] ?? $ouverture), 0, 10);
+    }
+    return plus_un_mois(max($entree, $ouverture));
+}
+
+/**
+ * Le jour où l'espace d'un membre sera retiré, et pourquoi : null si rien n'est prévu.
+ * Le membre est toujours prévenu avant : 7 jours au moins pour un renouvellement, 15 pour une première cotisation.
+ */
+function fin_espace(array $m): ?array
+{
+    $auj = agenda_aujourdhui();
+    $r = $m['rappels'] ?? [];
+    if (en_sursis($m)) {
+        $fin = (string) $m['adhesion']['jusqu_au'];
+        $prevenu = ($r['retrait'] ?? '') === $fin ? (string) ($r['retrait_le'] ?? '') : '';
+        return ['raison' => 'renouvellement', 'date' => max(date_retrait($m), plus_jours($prevenu !== '' ? $prevenu : $auj, 7)), 'prevenu' => $prevenu];
+    }
+    $limite = limite_premiere_cotisation($m);
+    if ($limite !== '') {
+        $prevenu = ($r['paiement'] ?? '') === $limite ? (string) ($r['paiement_le'] ?? '') : '';
+        return ['raison' => 'paiement', 'date' => max($limite, plus_jours($prevenu !== '' ? $prevenu : $auj, 15)), 'limite' => $limite, 'prevenu' => $prevenu];
+    }
+    return null;
+}
+
+function signature_bureau(): string
+{
+    return 'Le bureau d’Apé’RAW';
+}
+
+/** Le mail de relance de cotisation, envoyé par un membre du bureau (bouton « Relancer ») : vrai s'il est parti. */
+function relancer_cotisation(array $m, array $par): bool
+{
+    $fe = fin_espace($m);
+    if (en_sursis($m)) {
+        $corps = 'Petit rappel du bureau : ton adhésion à Apé’RAW est finie depuis le ' . date_simple((string) $m['adhesion']['jusqu_au']) . ".\n\nPour la renouveler : " . cotisation_comment();
+    } else {
+        $corps = 'Petit rappel du bureau : ta cotisation à Apé’RAW n’est pas encore réglée.' . "\n\nPour la régler : " . cotisation_comment();
+    }
+    if ($fe) {
+        $corps .= "\n\nSans cotisation, ton adhésion ne sera plus valable le " . date_simple($fe['date']) . ', et ton espace membre sera retiré, avec ta photo et tes images.';
+    }
+    $corps .= "\n\nL’apéro, lui, reste gratuit et ouvert à tous. Merci de soutenir l’asso !\n\n" . $par['prenom'] . ', pour ' . mb_strtolower(substr(signature_bureau(), 0, 1)) . substr(signature_bureau(), 1);
+    $ok = envoyer_mail((string) $m['email'], 'Ta cotisation Apé’RAW', 'Bonjour ' . $m['prenom'] . ",\n\n" . $corps, (string) $par['email']);
+    if ($ok) {
+        modifier_membre((string) $m['id'], function (array &$x) use ($par) {
+            $x['relances'][] = ['le' => date('c'), 'jour' => agenda_aujourdhui(), 'par' => nom_complet($par)];
+            $x['relances'] = array_slice($x['relances'], -10);
+        });
+    }
+    return $ok;
+}
+
+function derniere_relance(array $m): string
+{
+    $l = $m['relances'] ?? [];
+    return $l ? (string) end($l)['jour'] : '';
+}
+
+function retirer_espace_expire(array $m, string $raison): void
+{
+    retirer_membre_partout((string) $m['id']);
+    $pourquoi = $raison === 'paiement' ? 'sa première cotisation n’a pas été réglée' : 'son adhésion, finie le ' . date_simple((string) $m['adhesion']['jusqu_au']) . ', n’a pas été renouvelée';
+    foreach (membres_du_bureau() as $b) {
+        envoyer_mail((string) $b['email'], 'Espace membre retiré : ' . nom_complet($m), 'Bonjour ' . $b['prenom'] . ",\n\nL’espace membre de " . nom_complet($m) . ' (' . $m['email'] . ') vient d’être retiré : ' . $pourquoi . ".\n\nS’il revient, il suffit de l’inviter de nouveau depuis l’espace du bureau.\n\n" . site_url() . '/espace/?p=membres');
+    }
+    envoyer_mail((string) $m['email'], 'Ton espace membre Apé’RAW est retiré', 'Bonjour ' . $m['prenom'] . ",\n\nComme annoncé, ton espace membre est retiré : " . ($raison === 'paiement' ? 'ta cotisation n’a pas été réglée' : 'ton adhésion n’a pas été renouvelée') . ". Ta photo et tes images sont effacées.\n\nL’apéro reste gratuit et ouvert à tous : au plaisir de t’y voir. Et pour adhérer de nouveau : " . site_url() . "/adherer\n\n" . signature_bureau());
+}
+
+/**
+ * Une fois par jour, à la première visite de l'espace (le bureau n'est jamais concerné) :
+ * - adhésion finie : un mail à la fin, un rappel une semaine avant, puis l'espace est retiré un mois après la fin ;
+ * - jamais payé, une fois les paiements en ligne ouverts : un mail 15 jours avant la limite, puis l'espace est retiré.
+ * Un membre est toujours prévenu avant : si la date est déjà passée, le retrait attend 7 ou 15 jours après le mail.
  */
 function entretien_quotidien(): void
 {
@@ -779,43 +899,48 @@ function entretien_quotidien(): void
     modifier_json('reglages.json', function (array &$r) use ($auj) {
         $r['entretien'] = $auj;
     });
+    $repondre = ($b = membres_du_bureau()) ? (string) $b[0]['email'] : '';
     foreach (membres_actifs() as $m) {
-        $retrait = date_retrait($m);
-        if ($retrait === '') {
+        $fe = fin_espace($m);
+        if (!$fe) {
             continue;
         }
-        $fin = (string) $m['adhesion']['jusqu_au'];
-        if ($auj >= $retrait) {
-            retirer_membre_partout((string) $m['id']);
-            foreach (membres_du_bureau() as $b) {
-                envoyer_mail((string) $b['email'], 'Espace membre retiré : ' . nom_complet($m), 'Bonjour ' . $b['prenom'] . ",\n\nL’espace membre de " . nom_complet($m) . ' (' . $m['email'] . ") vient d’être retiré : son adhésion était finie depuis le " . date_simple($fin) . " et n’a pas été renouvelée dans le mois.\n\nS’il revient, il suffit de l’inviter de nouveau depuis l’espace du bureau.\n\n" . site_url() . '/espace/?p=membres');
+        $r = $m['rappels'] ?? [];
+        if ($fe['prevenu'] !== '' && $auj >= $fe['date']) {
+            retirer_espace_expire($m, $fe['raison']);
+            continue;
+        }
+        $maj = [];
+        $texte = '';
+        $sujet = '';
+        if ($fe['raison'] === 'renouvellement') {
+            $fin = (string) $m['adhesion']['jusqu_au'];
+            if ($fe['prevenu'] === '' && $auj >= plus_jours(date_retrait($m), -7)) {
+                $sujet = 'Ton espace membre Apé’RAW sera bientôt retiré';
+                $texte = 'Petit rappel : ton adhésion à Apé’RAW est finie depuis le ' . date_simple($fin) . '.';
+                $maj = ['retrait' => $fin, 'retrait_le' => $auj, 'fin' => $fin];
+            } elseif ($auj > $fin && ($r['fin'] ?? '') !== $fin) {
+                $sujet = 'Ton adhésion à Apé’RAW est arrivée à son terme';
+                $texte = 'Ton adhésion à Apé’RAW est arrivée à son terme le ' . date_simple($fin) . '. Merci de l’avoir soutenue !';
+                $maj = ['fin' => $fin];
             }
-            continue;
-        }
-        $rappels = $m['rappels'] ?? [];
-        $semaine = (new DateTime($retrait))->modify('-7 days')->format('Y-m-d');
-        $quoi = '';
-        if ($auj >= $semaine && ($rappels['retrait'] ?? '') !== $fin) {
-            $quoi = 'retrait';
-        } elseif ($auj > $fin && ($rappels['fin'] ?? '') !== $fin) {
-            $quoi = 'fin';
-        }
-        if ($quoi === '') {
-            continue;
-        }
-        $texte = 'Bonjour ' . $m['prenom'] . ",\n\n"
-            . ($quoi === 'fin'
-                ? 'Ton adhésion à Apé’RAW est arrivée à son terme le ' . date_simple($fin) . ". Merci de l’avoir soutenue !\n\nPour la renouveler (15 € par an), vois avec le bureau à l’apéro ou réponds à ce mail."
-                : 'Petit rappel : ton adhésion à Apé’RAW est finie depuis le ' . date_simple($fin) . '.')
-            . "\n\nSans renouvellement, ton espace membre sera retiré le " . date_simple($retrait) . ", avec ta photo et tes images. Si tu renouvelles, tout est gardé.\n\nL’apéro, lui, reste gratuit et ouvert à tous.\n\nLe bureau d’Apé’RAW";
-        $bureau = membres_du_bureau();
-        $repondre = $bureau ? (string) $bureau[0]['email'] : '';
-        envoyer_mail((string) $m['email'], $quoi === 'fin' ? 'Ton adhésion à Apé’RAW est arrivée à son terme' : 'Ton espace membre Apé’RAW sera bientôt retiré', $texte, $repondre);
-        modifier_membre((string) $m['id'], function (array &$x) use ($quoi, $fin) {
-            $x['rappels'][$quoi] = $fin;
-            if ($quoi === 'retrait') {
-                $x['rappels']['fin'] = $fin;
+            if ($texte !== '') {
+                $date = $maj === ['fin' => $fin] ? date_retrait($m) : $fe['date'];
+                $texte .= "\n\nPour la renouveler : " . cotisation_comment() . "\n\nSans renouvellement, ton espace membre sera retiré le " . date_simple($date) . ', avec ta photo et tes images. Si tu renouvelles, tout est gardé.';
             }
+        } elseif ($fe['prevenu'] === '' && $auj >= plus_jours($fe['limite'], -15)) {
+            $jours = (int) round((strtotime($fe['date']) - strtotime($auj)) / 86400);
+            $sujet = 'Attention : ton adhésion à Apé’RAW expire dans ' . $jours . ' jours';
+            $texte = 'Attention : dans ' . $jours . ' jours, le ' . date_simple($fe['date']) . ', ton adhésion à Apé’RAW ne sera plus valable, car ta cotisation n’est pas encore réglée.'
+                . "\n\nPour la régler : " . cotisation_comment() . "\n\nSans cotisation, ton espace membre sera retiré ce jour-là, avec ta photo et tes images.";
+            $maj = ['paiement' => $fe['limite'], 'paiement_le' => $auj];
+        }
+        if ($texte === '') {
+            continue;
+        }
+        envoyer_mail((string) $m['email'], $sujet, 'Bonjour ' . $m['prenom'] . ",\n\n" . $texte . "\n\nL’apéro, lui, reste gratuit et ouvert à tous.\n\n" . signature_bureau(), $repondre);
+        modifier_membre((string) $m['id'], function (array &$x) use ($maj) {
+            $x['rappels'] = array_merge($x['rappels'] ?? [], $maj);
         });
     }
 }

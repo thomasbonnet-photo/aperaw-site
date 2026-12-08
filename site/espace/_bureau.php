@@ -16,6 +16,32 @@ function etat_membre(array $m): string
     return $t;
 }
 
+/** Le bouton « Relancer » (cotisation à régler), pour le bureau. '' s'il n'a pas lieu d'être. */
+function bouton_relance(array $m, string $retour): string
+{
+    $moi = moi();
+    if (($m['statut'] ?? '') !== 'actif' || cotisation_a_jour($m) || !$moi || $m['id'] === $moi['id']) {
+        return '';
+    }
+    $deja = derniere_relance($m) === agenda_aujourdhui();
+    return '<form method="post" action="/espace/"><input type="hidden" name="action" value="relancer"><input type="hidden" name="id" value="' . h((string) $m['id']) . '"><input type="hidden" name="retour" value="' . h($retour) . '">' . champ_jeton()
+        . '<button type="submit" class="bouton"' . ($deja ? ' disabled title="Déjà relancé aujourd’hui"' : '') . '>' . ($deja ? 'Relancé' : 'Relancer') . '</button></form>';
+}
+
+/** Une ligne sous le nom : l'échéance de l'espace et la dernière relance. */
+function suivi_cotisation(array $m): string
+{
+    $bits = [];
+    $fe = fin_espace($m);
+    if ($fe) {
+        $bits[] = ($fe['raison'] === 'renouvellement' ? 'Adhésion finie le ' . date_courte((string) $m['adhesion']['jusqu_au']) . ' · ' : 'À régler avant le ' . date_courte($fe['date']) . ' · ') . 'espace retiré le ' . date_courte($fe['date']);
+    }
+    if (($r = derniere_relance($m)) !== '') {
+        $bits[] = 'relancé le ' . date_courte($r);
+    }
+    return $bits ? '<div class="quand">' . h(ucfirst(implode(' · ', $bits))) . '</div>' : '';
+}
+
 function lien_membre(array $m, string $libelle = 'Ouvrir', string $classe = 'bouton'): string
 {
     return '<a class="' . $classe . '" href="?p=membre&amp;id=' . rawurlencode((string) $m['id']) . '">' . $libelle . '</a>';
@@ -64,11 +90,11 @@ function page_tableau_bord(): void
     $sursis = array_values(array_filter($actifs, 'en_sursis'));
     if ($sursis) {
         usort($sursis, function ($a, $b) {
-            return strcmp(date_retrait($a), date_retrait($b));
+            return strcmp(fin_espace($a)['date'], fin_espace($b)['date']);
         });
         $l = '';
         foreach ($sursis as $m) {
-            $l .= '<div class="ligne-carte"><div class="quoi">' . avatar($m) . '<div><div class="nom">' . h(nom_complet($m)) . '</div><div class="quand">Adhésion finie le ' . h(date_courte((string) $m['adhesion']['jusqu_au'])) . ' · espace retiré le ' . h(date_courte(date_retrait($m))) . '</div></div></div><div class="actions">' . lien_membre($m, 'Noter le renouvellement') . '</div></div>';
+            $l .= '<div class="ligne-carte"><div class="quoi">' . avatar($m) . '<div><div class="nom">' . h(nom_complet($m)) . '</div>' . suivi_cotisation($m) . '</div></div><div class="actions">' . bouton_relance($m, 'bureau') . lien_membre($m, 'Noter le renouvellement') . '</div></div>';
         }
         $html .= '<div class="panneau"><h2>Adhésions finies · ' . count($sursis) . '</h2><p class="aide">Sans renouvellement, l’espace est retiré tout seul un mois après la fin de l’adhésion (le membre reçoit un mail à la fin, puis une semaine avant).</p><div>' . $l . '</div></div>';
     }
@@ -78,9 +104,9 @@ function page_tableau_bord(): void
     if ($a_regler) {
         $l = '';
         foreach (array_slice($a_regler, 0, 12) as $m) {
-            $l .= '<div class="ligne-carte"><div class="quoi">' . avatar($m) . '<div class="nom">' . h(nom_complet($m)) . '</div></div><div class="actions">' . lien_membre($m, 'Noter la cotisation') . '</div></div>';
+            $l .= '<div class="ligne-carte"><div class="quoi">' . avatar($m) . '<div><div class="nom">' . h(nom_complet($m)) . '</div>' . suivi_cotisation($m) . '</div></div><div class="actions">' . bouton_relance($m, 'bureau') . lien_membre($m, 'Noter la cotisation') . '</div></div>';
         }
-        $html .= '<div class="panneau"><h2>Cotisations à régler · ' . count($a_regler) . '</h2><div>' . $l . '</div>' . (count($a_regler) > 12 ? '<p class="mono"><a href="?p=recap">Tout le récap →</a></p>' : '') . '</div>';
+        $html .= '<div class="panneau"><h2>Cotisations à régler · ' . count($a_regler) . '</h2><p class="aide">' . (date_valide((string) (reglage_cotisation()['ouverture'] ?? '')) ? 'Hors bureau, un membre qui n’a jamais payé a un mois après l’ouverture des paiements (ou son entrée) : il reçoit un mail 15 jours avant, puis son espace est retiré.' : 'Rien d’automatique tant que les paiements en ligne ne sont pas ouverts (réglage dans <a href="?p=membres#cotisations">Membres</a>).') . '</p><div>' . $l . '</div>' . (count($a_regler) > 12 ? '<p class="mono"><a href="?p=recap">Tout le récap →</a></p>' : '') . '</div>';
     }
     $dates = agenda_toutes();
     $numeros = numeros_editions($dates);
@@ -111,9 +137,17 @@ function page_membres(): void
     $html .= '<div class="panneau"><h2>Demandes d’adhésion</h2>' . ($l !== '' ? '<div>' . $l . '</div>' : '<p class="aide">Aucune demande en attente.</p>') . '</div>';
     $l = '';
     foreach ($actifs as $m) {
-        $l .= '<div class="ligne-carte"><div class="quoi">' . avatar($m) . '<div><div class="nom">' . h(nom_complet($m)) . '</div><div>' . etat_membre($m) . '</div></div></div><div class="actions">' . lien_membre($m) . '</div></div>';
+        $l .= '<div class="ligne-carte"><div class="quoi">' . avatar($m) . '<div><div class="nom">' . h(nom_complet($m)) . '</div><div>' . etat_membre($m) . '</div>' . suivi_cotisation($m) . '</div></div><div class="actions">' . bouton_relance($m, 'membres') . lien_membre($m) . '</div></div>';
     }
-    $html .= '<div class="panneau"><h2>Les membres</h2>' . ($l !== '' ? '<div>' . $l . '</div>' : '<p class="aide">Personne pour l’instant.</p>') . '</div>';
+    $html .= '<div class="panneau"><h2>Les membres</h2>' . ($l !== '' ? '<div>' . $l . '</div>' : '<p class="aide">Personne pour l’instant.</p>') . '<p class="aide">« Relancer » envoie tout de suite au membre un rappel de cotisation, signé de ton prénom ; sa réponse arrive dans ta boîte.</p></div>';
+    $c = reglage_cotisation();
+    $html .= '<form method="post" action="/espace/?p=membres" class="champs panneau" id="cotisations"><h2>Les cotisations en ligne</h2>
+<p class="aide">Tant qu’aucune date n’est posée, personne n’est relancé ni retiré automatiquement pour une première cotisation. Une fois les paiements ouverts, un membre qui n’a jamais payé (hors bureau) a un mois, à partir de cette date ou de son entrée si elle est plus tardive : il reçoit un mail 15 jours avant la limite, puis son espace est retiré. Les mails et l’espace des membres donnent le lien.</p>
+<input type="hidden" name="action" value="cotisation-reglages">' . champ_jeton() . '
+<div class="ligne">' . f_texte('ouverture', 'Paiements ouverts à partir du', (string) ($c['ouverture'] ?? ''), 'date') . f_texte('lien', 'Lien HelloAsso', (string) ($c['lien'] ?? ''), 'url', 'placeholder="https://www.helloasso.com/associations/…" maxlength="300"') . '</div>
+<p class="note">Aujourd’hui, les membres lisent : « ' . h(cotisation_comment()) . ' »</p>
+<div class="boutons"><button type="submit" class="bouton">Enregistrer</button></div>
+</form>';
     page('Membres', $html, 'membres');
 }
 
@@ -176,13 +210,13 @@ function page_membre(array $moi, array $m, array $erreurs = []): void
         $adh = $m['adhesion'] ?? [];
         $html .= '<form method="post" action="/espace/?p=membre&amp;id=' . $id . '" class="champs panneau"><h2>Adhésion et rôle</h2>
 <input type="hidden" name="action" value="membre-maj"><input type="hidden" name="id" value="' . h((string) $m['id']) . '">' . champ_jeton() . '
-' . (en_sursis($m) ? bandeau('Adhésion finie le ' . h(date_simple((string) $adh['jusqu_au'])) . ' : sans renouvellement, son espace sera retiré le ' . h(date_simple(date_retrait($m))) . '. Pour la renouveler, change la date ci-dessous.', true) : (est_bureau($m) ? '<p class="aide">Membre du bureau : son espace n’est jamais retiré automatiquement.</p>' : '<p class="aide">Sans renouvellement, l’espace est retiré tout seul un mois après la fin de l’adhésion.</p>')) . '
+' . (($fe = fin_espace($m)) ? bandeau(($fe['raison'] === 'renouvellement' ? 'Adhésion finie le ' . h(date_simple((string) $adh['jusqu_au'])) . ' : sans renouvellement' : 'Première cotisation pas encore réglée : sans elle') . ', son espace sera retiré le ' . h(date_simple($fe['date'])) . '. Quand c’est payé, note la date ci-dessous.', true) : (est_bureau($m) ? '<p class="aide">Membre du bureau : son espace n’est jamais retiré automatiquement.</p>' : '<p class="aide">Sans renouvellement, l’espace est retiré tout seul un mois après la fin de l’adhésion.</p>')) . (($r = derniere_relance($m)) !== '' ? '<p class="aide">Dernière relance le ' . h(date_simple($r)) . '.</p>' : '') . '
 <div class="ligne">' . f_texte('depuis', 'Membre depuis', (string) ($adh['depuis'] ?? ''), 'date') . f_texte('jusqu_au', 'Cotisation payée jusqu’au', (string) ($adh['jusqu_au'] ?? ''), 'date', '', 'Par exemple le 31 décembre de l’année payée.') . '</div>
 ' . f_texte('note', 'Note du bureau (le membre ne la voit pas)', (string) ($adh['note'] ?? ''), 'text', 'maxlength="200" placeholder="Payé en espèces le 13 janvier…"') . '
 ' . f_choix('role', 'Rôle', ['membre' => 'Membre', 'bureau' => 'Bureau (voit et gère tout)'], (string) ($m['role'] ?? 'membre')) . '
 <div class="boutons"><button type="submit" class="bouton plein">Enregistrer</button></div>
 </form>';
-        $html .= '<div class="boutons">';
+        $html .= '<div class="boutons">' . bouton_relance($m, 'membre');
         if (empty($m['hash']) || !empty($m['lien'])) {
             $html .= '<form method="post" action="/espace/"><input type="hidden" name="action" value="renvoyer"><input type="hidden" name="id" value="' . h((string) $m['id']) . '">' . champ_jeton() . '<button type="submit" class="bouton">Renvoyer le lien d’accès</button></form>';
         }

@@ -102,6 +102,9 @@ function messages_ok(): string
         'images' => 'Tes images sont arrivées.',
         'image-retiree' => 'L’image est retirée.',
         'infos' => 'C’est noté pour ton passage.',
+        'relance' => 'Le rappel de cotisation est parti.',
+        'relance-deja' => 'Ce membre a déjà été relancé aujourd’hui.',
+        'cotisation' => 'Les réglages des cotisations sont enregistrés.',
         'niveau' => 'Choisis ton niveau de retour.',
         'presences' => 'Les présents sont notés.',
         'images-erreur' => 'Une image n’a pas pu être lue (JPG, PNG ou WebP, 40 Mo au plus) ; les autres sont arrivées.',
@@ -196,7 +199,7 @@ function page_candidature(array $erreurs, bool $envoyee): void
     }
     $ignore = [];
     $profil = profil_depuis_post([], $ignore);
-    page('Adhérer', titre_page('Adhérer', 'Adhérer à Apé’RAW', 'L’apéro reste gratuit. Devenir membre, c’est adhérer à l’asso : 15 € par an, réglés sur place à l’apéro. Le bureau valide chaque demande, puis tu reçois un mail pour choisir ton mot de passe et entrer dans ton espace.')
+    page('Adhérer', titre_page('Adhérer', 'Adhérer à Apé’RAW', 'L’apéro reste gratuit. Devenir membre, c’est adhérer à l’asso : ' . cotisation_comment() . ' Le bureau valide chaque demande, puis tu reçois un mail pour choisir ton mot de passe et entrer dans ton espace.')
         . erreurs_html($erreurs) . '
 <form method="post" action="/espace/?p=candidature" class="champs panneau">
 <input type="hidden" name="action" value="candidature"><input type="hidden" name="t" value="' . time() . '">
@@ -258,8 +261,11 @@ function page_accueil(array $moi): void
         $manque = $sans_photo && $sans_mots ? 'ajoute ta photo et quelques mots' : ($sans_photo ? 'ajoute ta photo' : 'ajoute quelques mots sur ta pratique');
         $html .= bandeau('Ton profil n’est pas complet : <a href="?p=profil">' . $manque . '</a>, les autres membres te reconnaîtront dans l’annuaire.');
     }
-    if (en_sursis($moi)) {
-        $html .= bandeau('<strong>Ton adhésion est finie depuis le ' . h(date_simple((string) $moi['adhesion']['jusqu_au'])) . '.</strong> Renouvelle-la (15 € par an, avec le bureau, à l’apéro) avant le ' . h(date_simple(date_retrait($moi))) . ' pour garder ton espace, ta photo et tes images.', true);
+    $fe = fin_espace($moi);
+    if ($fe && $fe['raison'] === 'renouvellement') {
+        $html .= bandeau('<strong>Ton adhésion est finie depuis le ' . h(date_simple((string) $moi['adhesion']['jusqu_au'])) . '.</strong> Renouvelle-la avant le ' . h(date_simple($fe['date'])) . ' pour garder ton espace, ta photo et tes images : ' . cotisation_comment(true), true);
+    } elseif ($fe && $fe['date'] <= plus_jours(agenda_aujourdhui(), 15)) {
+        $html .= bandeau('<strong>Ta cotisation n’est pas encore réglée.</strong> Sans elle, ton adhésion ne sera plus valable le ' . h(date_simple($fe['date'])) . ' et ton espace sera retiré : ' . cotisation_comment(true), true);
     }
     $apero = apero_du_partage();
     $mes_images = count(images_partagees((string) $apero['id'])[$moi['id']] ?? []);
@@ -270,7 +276,7 @@ function page_accueil(array $moi): void
         . '</div>';
     $adh = $moi['adhesion'] ?? [];
     $html .= '<div class="panneau"><p class="surtitre">Mon adhésion</p><p class="nom">' . (!empty($adh['depuis']) ? 'Membre depuis le ' . h(date_simple((string) $adh['depuis'])) : 'Membre d’Apé’RAW') . '</p>'
-        . (cotisation_a_jour($moi) ? '<p><span class="tag vert">À jour</span>jusqu’au ' . h(date_simple((string) $adh['jusqu_au'])) . '</p>' : '<p><span class="tag rouge">À régler</span>15 € par an, sur place, à l’apéro.</p>')
+        . (cotisation_a_jour($moi) ? '<p><span class="tag vert">À jour</span>jusqu’au ' . h(date_simple((string) $adh['jusqu_au'])) . '</p>' : '<p><span class="tag rouge">À régler</span>' . cotisation_comment(true) . '</p>' . ($fe ? '<p class="aide">À régler avant le ' . h(date_simple($fe['date'])) . '.</p>' : ''))
         . '</div></div>';
     $miennes = '';
     foreach ($a_venir as $e) {
