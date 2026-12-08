@@ -1,14 +1,16 @@
 <?php
-// Apé'RAW · espace membre : les outils communs (données, connexion, mails, mise en page).
+// Apé'RAW · espace membre : les outils communs (données, connexion, mails, images, mise en page).
 // Les données vivent hors du site, dans le dossier aperaw-donnees (à côté de public_html).
 declare(strict_types=1);
 require_once dirname(__DIR__) . '/_agenda.php';
 
 const COOKIE = 'aperaw_membre';
-const DUREE = 60 * 60 * 24 * 60;      // on reste connecté 60 jours sur le même appareil
-const ESSAIS_MAX = 8;                 // essais ratés par quart d'heure et par adresse
+const DUREE = 60 * 60 * 24 * 60;          // on reste connecté 60 jours sur le même appareil
+const ESSAIS_MAX = 8;                     // essais ratés par quart d'heure et par adresse
 const EXPEDITEUR = 'contact@aperawangers.fr';
 const VALIDITE_LIEN = 60 * 60 * 24 * 14;  // un lien d'invitation ou de mot de passe vaut 14 jours
+const PARTAGE_MAX = 5;                    // images par membre et par apéro
+const PARTAGE_GARDE_JOURS = 30;           // les images partagées sont effacées un mois après l'apéro
 
 const PRATIQUES = ['photo' => 'Photo', 'video' => 'Vidéo', 'les-deux' => 'Photo et vidéo'];
 const NIVEAUX = ['amateur' => 'Amateur', 'pro' => 'Pro (j’en vis)', 'en-route' => 'Je me lance'];
@@ -35,12 +37,16 @@ function lire_json(string $f): array
     return is_array($d) ? $d : [];
 }
 
-function ecrire_json(string $f, array $d): void
+function creer_dossier(string $dir): void
 {
-    $dir = dirname($f);
     if (!is_dir($dir)) {
         mkdir($dir, 0700, true);
     }
+}
+
+function ecrire_json(string $f, array $d): void
+{
+    creer_dossier(dirname($f));
     $tmp = $f . '.' . bin2hex(random_bytes(4));
     file_put_contents($tmp, json_encode($d, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), LOCK_EX);
     chmod($tmp, 0600);
@@ -51,9 +57,7 @@ function ecrire_json(string $f, array $d): void
 function modifier_json(string $nom, callable $f)
 {
     $dir = agenda_dossier_donnees();
-    if (!is_dir($dir)) {
-        mkdir($dir, 0700, true);
-    }
+    creer_dossier($dir);
     $verrou = fopen($dir . '/.verrou', 'c');
     flock($verrou, LOCK_EX);
     try {
@@ -65,6 +69,21 @@ function modifier_json(string $nom, callable $f)
         flock($verrou, LOCK_UN);
         fclose($verrou);
     }
+}
+
+function supprimer_dossier(string $dir): void
+{
+    if (!is_dir($dir)) {
+        return;
+    }
+    foreach (scandir($dir) ?: [] as $f) {
+        if ($f === '.' || $f === '..') {
+            continue;
+        }
+        $c = $dir . '/' . $f;
+        is_dir($c) ? supprimer_dossier($c) : unlink($c);
+    }
+    rmdir($dir);
 }
 
 function aller(string $url): void
@@ -142,14 +161,20 @@ function secret(): string
     });
 }
 
+function maintenant(): string
+{
+    $e = getenv('APERAW_MAINTENANT');
+    return $e ? $e : date('Y-m-d H:i');
+}
+
 // ---------- Mails ----------
 
-function envoyer_mail(string $a, string $sujet, string $texte): bool
+function envoyer_mail(string $a, string $sujet, string $texte, string $repondre_a = ''): bool
 {
     $texte .= "\n\n— Apé’RAW, l’apéro des passionnés d’image · " . site_url() . "\n";
     $journal = getenv('APERAW_JOURNAL_MAILS');  // pour les essais sur un ordinateur, sans serveur de mail
     if ($journal) {
-        file_put_contents($journal, "À : $a\nSujet : $sujet\n\n$texte\n-----\n", FILE_APPEND);
+        file_put_contents($journal, "À : $a\nSujet : $sujet\n" . ($repondre_a !== '' ? "Répondre à : $repondre_a\n" : '') . "\n$texte\n-----\n", FILE_APPEND);
         return true;
     }
     mb_internal_encoding('UTF-8');
@@ -159,6 +184,9 @@ function envoyer_mail(string $a, string $sujet, string $texte): bool
         'Content-Type: text/plain; charset=UTF-8',
         'Content-Transfer-Encoding: 8bit',
     ];
+    if ($repondre_a !== '' && filter_var($repondre_a, FILTER_VALIDATE_EMAIL)) {
+        $entetes[] = 'Reply-To: ' . $repondre_a;
+    }
     return @mail($a, mb_encode_mimeheader($sujet, 'UTF-8'), $texte, implode("\r\n", $entetes), '-f' . EXPEDITEUR);
 }
 
@@ -224,9 +252,27 @@ function est_bureau(?array $m): bool
     return $m !== null && ($m['role'] ?? '') === 'bureau' && ($m['statut'] ?? '') === 'actif';
 }
 
+function membres_actifs(): array
+{
+    $liste = array_values(array_filter(membres(), function ($m) {
+        return ($m['statut'] ?? '') === 'actif';
+    }));
+    usort($liste, function ($a, $b) {
+        return strcmp(mb_strtolower(nom_complet($a)), mb_strtolower(nom_complet($b)));
+    });
+    return $liste;
+}
+
 function membres_du_bureau(): array
 {
     return array_values(array_filter(membres(), 'est_bureau'));
+}
+
+function demandes_en_attente(): array
+{
+    return array_values(array_filter(membres(), function ($m) {
+        return ($m['statut'] ?? '') === 'candidat';
+    }));
 }
 
 function cotisation_a_jour(array $m): bool
@@ -355,15 +401,167 @@ function verifier_mdp(array &$erreurs): string
     return $m1;
 }
 
+// ---------- Les images (photos de profil, partage de l'apéro) ----------
+
+/** Ouvre une image envoyée (JPG, PNG ou WebP), remise à l'endroit. */
+function ouvrir_image_envoyee(array $f, string &$erreur)
+{
+    if ((int) ($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+        $erreur = (int) ($f['error'] ?? 0) === UPLOAD_ERR_NO_FILE ? 'Choisis une image.' : 'L’image n’est pas arrivée en entier. Réessaie.';
+        return null;
+    }
+    if ((int) $f['size'] > 40 * 1024 * 1024) {
+        $erreur = 'Cette image est trop lourde (40 Mo au plus).';
+        return null;
+    }
+    $info = @getimagesize((string) $f['tmp_name']);
+    if (!$info || !in_array($info[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP], true)) {
+        $erreur = 'Ce fichier n’est pas une image JPG, PNG ou WebP.';
+        return null;
+    }
+    if ($info[0] * $info[1] > 80000000) {
+        $erreur = 'Cette image est trop grande.';
+        return null;
+    }
+    $img = @imagecreatefromstring((string) file_get_contents((string) $f['tmp_name']));
+    if (!$img) {
+        $erreur = 'Cette image n’a pas pu être lue.';
+        return null;
+    }
+    if ($info[2] === IMAGETYPE_JPEG && function_exists('exif_read_data')) {
+        $exif = @exif_read_data((string) $f['tmp_name']);
+        $angle = [3 => 180, 6 => -90, 8 => 90][(int) ($exif['Orientation'] ?? 1)] ?? 0;
+        if ($angle !== 0) {
+            $tourne = imagerotate($img, $angle, 0);
+            if ($tourne) {
+                $img = $tourne;
+            }
+        }
+    }
+    return $img;
+}
+
+/** Enregistre une image en JPEG : en carré recadré au centre, ou réduite à $max pixels de côté. */
+function enregistrer_jpeg($img, string $dest, int $max, bool $carre, int $qualite = 86): void
+{
+    $w = imagesx($img);
+    $h = imagesy($img);
+    if ($carre) {
+        $c = min($w, $h);
+        $t = min($max, $c);
+        $out = imagecreatetruecolor($t, $t);
+        imagefill($out, 0, 0, imagecolorallocate($out, 255, 255, 255));
+        imagecopyresampled($out, $img, 0, 0, intdiv($w - $c, 2), intdiv($h - $c, 2), $t, $t, $c, $c);
+    } else {
+        $r = min(1, $max / max($w, $h));
+        $nw = max(1, (int) round($w * $r));
+        $nh = max(1, (int) round($h * $r));
+        $out = imagecreatetruecolor($nw, $nh);
+        imagefill($out, 0, 0, imagecolorallocate($out, 255, 255, 255));
+        imagecopyresampled($out, $img, 0, 0, 0, 0, $nw, $nh, $w, $h);
+    }
+    creer_dossier(dirname($dest));
+    $tmp = $dest . '.' . bin2hex(random_bytes(3)) . '.tmp';
+    imagejpeg($out, $tmp, $qualite);
+    chmod($tmp, 0600);
+    rename($tmp, $dest);
+    imagedestroy($out);
+}
+
+function servir_fichier(string $chemin, string $type, string $nom = '', bool $telecharger = false): void
+{
+    if (!is_file($chemin)) {
+        http_response_code(404);
+        exit;
+    }
+    header('Content-Type: ' . $type);
+    header('Content-Length: ' . filesize($chemin));
+    header('Cache-Control: private, max-age=86400');
+    if ($nom !== '') {
+        header('Content-Disposition: ' . ($telecharger ? 'attachment' : 'inline') . '; filename="' . str_replace('"', '', $nom) . '"; filename*=UTF-8\'\'' . rawurlencode($nom));
+    }
+    readfile($chemin);
+    exit;
+}
+
+function photo_profil(string $id): string
+{
+    return fichier('photos/' . $id . '.jpg');
+}
+
+function avatar(array $m, string $classe = 'av'): string
+{
+    $f = photo_profil((string) $m['id']);
+    if (is_file($f)) {
+        return '<img class="' . $classe . '" src="/espace/?p=image&amp;quoi=profil&amp;id=' . rawurlencode((string) $m['id']) . '&amp;v=' . filemtime($f) . '" alt="" loading="lazy">';
+    }
+    $initiales = mb_strtoupper(mb_substr((string) ($m['prenom'] ?? ''), 0, 1) . mb_substr((string) ($m['nom'] ?? ''), 0, 1));
+    return '<span class="' . $classe . ' initiales" aria-hidden="true">' . h($initiales) . '</span>';
+}
+
+/** L'apéro dont on partage les images : le prochain (même calculé, s'il n'est pas encore saisi). */
+function apero_du_partage(): array
+{
+    return agenda_prochain_apero();
+}
+
+function partage_ferme(array $e): bool
+{
+    return maintenant() >= $e['date'] . ' 12:00';
+}
+
+function dossier_partage(string $eid): string
+{
+    return fichier('partages/' . $eid);
+}
+
+function id_sur(string $id): bool
+{
+    return (bool) preg_match('/^[a-z0-9-]{1,40}$/', $id);
+}
+
+/** Les images d'un apéro : [id membre => [noms de fichiers, dans l'ordre d'envoi]]. */
+function images_partagees(string $eid): array
+{
+    $dir = dossier_partage($eid);
+    $par = [];
+    foreach (glob($dir . '/m*.jpg') ?: [] as $f) {
+        $nom = basename($f);
+        if (preg_match('/^(m[a-f0-9]{12})-[a-f0-9]{8}\.jpg$/', $nom, $x)) {
+            $par[$x[1]][$nom] = filemtime($f);
+        }
+    }
+    foreach ($par as $mid => $liste) {
+        asort($liste);
+        $par[$mid] = array_keys($liste);
+    }
+    return $par;
+}
+
+/** Efface les images partagées un mois après l'apéro. */
+function nettoyer_partages(): void
+{
+    $limite = (new DateTime(agenda_aujourdhui()))->modify('-' . PARTAGE_GARDE_JOURS . ' days')->format('Y-m-d');
+    $dates = [];
+    foreach (agenda_toutes() as $e) {
+        $dates[(string) ($e['id'] ?? '')] = (string) ($e['date'] ?? '');
+    }
+    foreach (glob(fichier('partages') . '/*', GLOB_ONLYDIR) ?: [] as $dir) {
+        $eid = basename($dir);
+        $date = $dates[$eid] ?? (preg_match('/^auto-(\d{4}-\d{2}-\d{2})$/', $eid, $x) ? $x[1] : '');
+        $vieux = $date !== '' ? $date < $limite : filemtime($dir) < strtotime('-' . PARTAGE_GARDE_JOURS . ' days');
+        if ($vieux) {
+            supprimer_dossier($dir);
+        }
+    }
+}
+
 // ---------- Les rendez-vous, les inscriptions, les éditions ----------
 
 function enregistrer_dates(array $dates): void
 {
-    $dir = agenda_dossier_donnees();
-    $sauv = $dir . '/sauvegardes';
-    if (!is_dir($sauv)) {
-        mkdir($sauv, 0700, true);
-    }
+    $sauv = agenda_dossier_donnees() . '/sauvegardes';
+    creer_dossier($sauv);
     $f = agenda_fichier();
     if (is_file($f)) {
         copy($f, $sauv . '/dates-' . date('Y-m-d-His') . '-' . bin2hex(random_bytes(2)) . '.json');
@@ -391,23 +589,16 @@ function inscriptions(): array
     return lire_json(fichier('inscriptions.json'));
 }
 
-/** Les inscriptions se ferment le jour même à midi pour un apéro, à l'heure du début sinon. */
+/** Les inscriptions se ferment à l'heure du début (ou le matin du jour, sans heure). */
 function inscription_fermee(array $e): bool
 {
     if (($e['date'] ?? '') === '') {
         return false;
     }
-    $limite = $e['type'] === 'apero' ? $e['date'] . ' 12:00' : $e['date'] . ' ' . (($e['heure'] ?? '') !== '' ? $e['heure'] : '00:00');
-    $maintenant = getenv('APERAW_MAINTENANT') ?: date('Y-m-d H:i');
-    return $maintenant >= $limite;
+    return maintenant() >= $e['date'] . ' ' . (($e['heure'] ?? '') !== '' ? $e['heure'] : '00:00');
 }
 
-function libelle_inscription(array $e): string
-{
-    return $e['type'] === 'apero' ? 'Je présente mes images' : 'Je m’inscris';
-}
-
-/** Le numéro de chaque apéro, à partir d'un repère réglé par le bureau (« l'apéro du 9 décembre 2026 est le n° 59 »). */
+/** Le numéro de chaque apéro, à partir d'un repère réglé par le bureau (« l'apéro du 9 décembre 2026 est le n° 57 »). */
 function numeros_editions(array $dates): array
 {
     $ref = reglages()['edition'] ?? null;
@@ -443,6 +634,34 @@ function numeros_editions(array $dates): array
     return $numeros;
 }
 
+function numero_edition(array $e): string
+{
+    $dates = agenda_toutes();
+    $numeros = numeros_editions(trouver($dates, (string) $e['id']) === null ? array_merge($dates, [$e]) : $dates);
+    return isset($numeros[$e['id']]) ? $numeros[$e['id']] . 'e édition' : '';
+}
+
+// ---------- Les réunions du bureau ----------
+
+function reunions(): array
+{
+    $liste = lire_json(fichier('reunions.json'))['reunions'] ?? [];
+    usort($liste, function ($a, $b) {
+        return strcmp(($a['date'] ?? '') . ($a['heure'] ?? ''), ($b['date'] ?? '') . ($b['heure'] ?? ''));
+    });
+    return $liste;
+}
+
+function prochaine_reunion(): ?array
+{
+    foreach (reunions() as $r) {
+        if (($r['date'] ?? '') >= agenda_aujourdhui()) {
+            return $r;
+        }
+    }
+    return null;
+}
+
 // ---------- La mise en page ----------
 
 function bandeau(string $html, bool $erreur = false): string
@@ -455,24 +674,146 @@ function erreurs_html(array $erreurs): string
     return $erreurs ? bandeau(implode('<br>', array_map('h', $erreurs)), true) : '';
 }
 
-function page(string $titre, string $contenu, string $actif = ''): void
+function titre_page(string $surtitre, string $titre, string $intro = ''): string
 {
-    $m = moi();
-    $nav = '';
-    if ($m) {
-        $liens = ['accueil' => ['./', 'Accueil'], 'rendez-vous' => ['?p=rendez-vous', 'Rendez-vous'], 'annuaire' => ['?p=annuaire', 'Annuaire'], 'profil' => ['?p=profil', 'Mon profil']];
-        if (est_bureau($m)) {
-            $liens['membres'] = ['?p=membres', 'Membres'];
-            $liens['dates'] = ['?p=dates', 'Dates'];
-        }
-        foreach ($liens as $k => [$url, $nom]) {
-            $nav .= '<a href="' . $url . '"' . ($k === $actif ? ' aria-current="page"' : '') . '>' . $nom . '</a>';
-        }
-        $nav .= '<form method="post" action="/espace/" class="sortie"><input type="hidden" name="action" value="deconnexion">' . champ_jeton() . '<button type="submit" class="lien">Sortir</button></form>';
-    } else {
-        $nav = '<a href="' . h(agenda_lien('accueil')) . '">Le site</a>';
-    }
-    echo '<!doctype html>
+    return '<header class="titre"><p class="surtitre">' . h($surtitre) . '</p><h1>' . h($titre) . '</h1>' . ($intro !== '' ? '<p class="intro">' . $intro . '</p>' : '') . '</header>';
+}
+
+function css_espace(): string
+{
+    return '
+@font-face { font-family: "Anton"; font-weight: 400; font-display: swap; src: url("/polices/anton-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 400; font-display: swap; src: url("/polices/inter-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 600; font-display: swap; src: url("/polices/inter-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 500; font-display: swap; src: url("/polices/ibm-plex-mono-latin-500-normal.woff2") format("woff2"); }
+:root { --noir: #141312; --creme: #EFECE6; --blanc: #FFFFFF; --encre: #1F1D1B; --gris: #6F6A63; --trait: #DDD6CB; --rouge: #E5484D; --rouge-fonce: #B3262B; --vert: #C6E03A; --vert-fonce: #4E6B0A; --vert-fond: #EEF5D3; }
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--creme); color: var(--encre); font-family: "Inter", system-ui, sans-serif; font-size: 16px; line-height: 1.55; }
+a { color: var(--encre); text-underline-offset: 3px; }
+h1, h2, h3 { margin: 0; }
+p { margin: 0; }
+.app { display: grid; grid-template-columns: 270px minmax(0, 1fr); min-height: 100vh; background: linear-gradient(to right, var(--noir) 270px, transparent 270px); }
+.barre { background: var(--noir); color: var(--creme); padding: 24px 18px; display: flex; flex-direction: column; gap: 22px; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+.barre a { color: var(--creme); }
+.logo { position: relative; display: inline-block; align-self: flex-start; padding: 8px 14px 6px; text-decoration: none; }
+.logo b { font-family: "Anton", Impact, sans-serif; font-weight: 400; font-size: 28px; line-height: 1; letter-spacing: .5px; }
+.logo i { position: absolute; width: 10px; height: 10px; border: 0 solid var(--rouge); }
+.logo .c1 { left: 0; top: 0; border-top-width: 3px; border-left-width: 3px; } .logo .c2 { right: 0; top: 0; border-top-width: 3px; border-right-width: 3px; }
+.logo .c3 { left: 0; bottom: 0; border-bottom-width: 3px; border-left-width: 3px; } .logo .c4 { right: 0; bottom: 0; border-bottom-width: 3px; border-right-width: 3px; }
+.sous-logo { font-family: "IBM Plex Mono", monospace; font-size: 12px; letter-spacing: 3px; text-transform: uppercase; color: #A39E96; margin-top: -12px; }
+.qui { display: flex; gap: 12px; align-items: center; padding: 12px; background: #24221F; }
+.qui small { display: block; font-family: "IBM Plex Mono", monospace; font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: var(--rouge); }
+.qui b { font-weight: 600; }
+.av { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; flex: none; background: var(--rouge); color: var(--noir); display: inline-grid; place-items: center; font-family: "Anton", Impact, sans-serif; font-size: 17px; }
+.menu summary { display: none; }
+.menu nav { display: grid; gap: 20px; }
+.groupe h4 { margin: 0 0 6px 10px; font-family: "IBM Plex Mono", monospace; font-size: 11px; font-weight: 500; letter-spacing: 2px; text-transform: uppercase; color: #8C867E; }
+.groupe a { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 9px 10px; text-decoration: none; font-size: 15px; border-left: 3px solid transparent; }
+.groupe a:hover { background: #24221F; }
+.groupe a[aria-current="page"] { background: var(--creme); color: var(--noir); border-left-color: var(--rouge); font-weight: 600; }
+.pastille { background: var(--rouge); color: var(--noir); font-family: "IBM Plex Mono", monospace; font-size: 12px; font-weight: 500; padding: 1px 8px; border-radius: 999px; }
+.bas-barre { margin-top: auto; display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; padding-top: 12px; border-top: 1px solid #3A3733; }
+.mono, .lien { font-family: "IBM Plex Mono", monospace; font-size: 12px; font-weight: 500; letter-spacing: 2px; text-transform: uppercase; }
+.lien { background: none; border: 0; color: inherit; text-decoration: underline; cursor: pointer; padding: 0; }
+.bas-barre form { margin: 0; }
+main { padding: 36px 40px 80px; min-width: 0; }
+.vue { max-width: 980px; margin: 0 auto; display: grid; gap: 22px; }
+.titre { display: grid; gap: 6px; }
+.surtitre { font-family: "IBM Plex Mono", monospace; font-size: 12px; font-weight: 500; letter-spacing: 3px; text-transform: uppercase; color: var(--rouge-fonce); }
+h1 { font-family: "Anton", Impact, sans-serif; font-weight: 400; font-size: clamp(32px, 4vw, 46px); line-height: 1.02; text-transform: uppercase; }
+.intro { color: var(--gris); max-width: 46em; }
+.panneau { background: var(--blanc); border: 1px solid var(--trait); padding: 24px; display: grid; gap: 16px; min-width: 0; }
+.panneau h2 { font-family: "Anton", Impact, sans-serif; font-weight: 400; font-size: 24px; text-transform: uppercase; line-height: 1.1; }
+.panneau.sombre { background: var(--noir); color: var(--creme); border-color: var(--noir); }
+.panneau.sombre .aide { color: #A39E96; }
+.aide { color: var(--gris); font-size: 15px; }
+.bandeau { padding: 14px 16px; border-left: 4px solid var(--vert-fonce); background: var(--vert-fond); }
+.bandeau.erreur { border-color: var(--rouge-fonce); background: #FBE7E7; }
+.grille { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.chiffres { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
+.stat { background: var(--blanc); border: 1px solid var(--trait); padding: 16px 18px; display: grid; gap: 4px; text-decoration: none; }
+.stat b { font-family: "Anton", Impact, sans-serif; font-weight: 400; font-size: 40px; line-height: 1; }
+.stat small { color: var(--gris); font-size: 14px; }
+.stat.alerte { border-color: var(--rouge); box-shadow: inset 4px 0 0 var(--rouge); }
+.grand { font-family: "Anton", Impact, sans-serif; font-weight: 400; font-size: 40px; line-height: 1; text-transform: uppercase; }
+.ligne-carte { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; padding: 14px 0; border-bottom: 1px solid var(--trait); }
+.ligne-carte:last-child { border-bottom: 0; }
+.ligne-carte .quoi { flex: 1 1 300px; min-width: 0; display: flex; gap: 12px; align-items: center; }
+.quand { font-family: "IBM Plex Mono", monospace; font-size: 13px; font-weight: 500; letter-spacing: 1px; color: var(--gris); }
+.nom { font-weight: 600; font-size: 17px; }
+.tag { display: inline-block; font-family: "IBM Plex Mono", monospace; font-size: 11px; font-weight: 500; letter-spacing: 2px; text-transform: uppercase; padding: 2px 8px; margin-right: 6px; vertical-align: 2px; background: var(--noir); color: var(--creme); }
+.tag.rouge { background: var(--rouge); color: var(--noir); } .tag.vert { background: var(--vert); color: var(--noir); } .tag.gris { background: var(--trait); color: var(--encre); }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.actions form { margin: 0; }
+.bouton, button.bouton { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 16px; border: 2px solid var(--noir); background: transparent; color: var(--noir); font-family: "IBM Plex Mono", monospace; font-size: 12px; font-weight: 500; letter-spacing: 2px; text-transform: uppercase; text-decoration: none; cursor: pointer; }
+.bouton:hover { background: var(--noir); color: var(--creme); }
+.bouton.plein { background: var(--rouge); border-color: var(--rouge); color: var(--noir); font-family: "Anton", Impact, sans-serif; font-size: 19px; letter-spacing: 1px; }
+.bouton.plein:hover { background: var(--noir); border-color: var(--noir); color: var(--creme); }
+.bouton.vert { background: var(--vert); border-color: var(--vert); color: var(--noir); }
+.bouton.danger { border-color: var(--rouge-fonce); color: var(--rouge-fonce); }
+.bouton.danger:hover { background: var(--rouge-fonce); color: var(--blanc); }
+.panneau.sombre .bouton { border-color: var(--creme); color: var(--creme); }
+form.champs { display: grid; gap: 18px; }
+label, legend { display: block; font-family: "IBM Plex Mono", monospace; font-size: 12px; font-weight: 500; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 6px; color: #4A4642; }
+fieldset { border: 0; padding: 0; margin: 0; }
+input[type=text], input[type=email], input[type=tel], input[type=url], input[type=date], input[type=time], input[type=number], input[type=password], select, textarea { width: 100%; min-height: 46px; padding: 10px 12px; border: 1px solid #C9C1B4; background: var(--blanc); color: var(--encre); font: inherit; font-size: 16px; border-radius: 0; }
+input[type=file] { font: inherit; font-size: 15px; max-width: 100%; }
+textarea { min-height: 120px; resize: vertical; }
+input:focus, select:focus, textarea:focus, .bouton:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid var(--vert-fonce); outline-offset: 2px; }
+.ligne { display: flex; gap: 14px; flex-wrap: wrap; }
+.ligne > div { flex: 1 1 200px; }
+.choix { display: flex; gap: 8px; flex-wrap: wrap; }
+.choix label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; border: 1px solid #C9C1B4; background: var(--blanc); margin: 0; cursor: pointer; text-transform: none; letter-spacing: 0; font-family: "Inter", sans-serif; font-size: 16px; color: var(--encre); }
+.choix input, .case input { width: 20px; height: 20px; accent-color: var(--rouge); flex: none; }
+.case { display: flex; gap: 10px; align-items: flex-start; text-transform: none; letter-spacing: 0; font-family: "Inter", sans-serif; font-size: 16px; color: var(--encre); margin: 0; }
+.note { color: var(--gris); font-size: 14px; margin-top: 6px; }
+.boutons { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+details > summary { cursor: pointer; font-family: "IBM Plex Mono", monospace; font-size: 13px; letter-spacing: 2px; text-transform: uppercase; }
+.annuaire { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+.membre-carte { background: var(--blanc); border: 1px solid var(--trait); padding: 20px; display: grid; gap: 6px; justify-items: center; text-align: center; align-content: start; }
+.membre-carte .av { width: 96px; height: 96px; font-size: 32px; }
+.membre-carte p { font-size: 14px; }
+.photo-profil { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+.photo-profil .av { width: 112px; height: 112px; font-size: 38px; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
+th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--trait); vertical-align: top; }
+th { font-family: "IBM Plex Mono", monospace; font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: var(--gris); font-weight: 500; white-space: nowrap; }
+td .av { width: 34px; height: 34px; font-size: 13px; vertical-align: middle; margin-right: 8px; }
+.defile { overflow-x: auto; }
+.vignettes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.vignette { position: relative; background: var(--noir); aspect-ratio: 3 / 2; overflow: hidden; }
+.vignette img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.vignette form { position: absolute; right: 6px; top: 6px; margin: 0; }
+.vignette button { background: var(--blanc); border: 0; padding: 4px 8px; font-family: "IBM Plex Mono", monospace; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; cursor: pointer; }
+.depot { border: 2px dashed #C9C1B4; padding: 18px; background: #FAF8F4; display: grid; gap: 12px; }
+.fichier { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--trait); }
+.fichier:last-child { border-bottom: 0; }
+.fichier .type { font-family: "IBM Plex Mono", monospace; font-size: 11px; font-weight: 500; letter-spacing: 1px; text-transform: uppercase; color: var(--creme); background: var(--noir); padding: 3px 6px; min-width: 44px; text-align: center; }
+.fichier .type.pdf { background: var(--rouge-fonce); }
+.cache { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.seul { min-height: 100vh; display: grid; place-items: start center; padding: 48px 20px; }
+.seul .boite-seule { width: 100%; max-width: 620px; display: grid; gap: 22px; }
+.seul .logo { color: var(--noir); }
+@media (max-width: 900px) {
+  .app { grid-template-columns: 1fr; background: none; }
+  .barre { position: static; height: auto; padding: 16px; gap: 14px; }
+  .menu summary { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 14px; border: 1px solid #4A4642; }
+  .menu nav { margin-top: 14px; }
+  .bas-barre { margin-top: 0; }
+  main { padding: 24px 16px 64px; }
+  .panneau { padding: 18px; }
+}';
+}
+
+function logo_html(): string
+{
+    return '<a class="logo" href="/espace/" aria-label="Espace membre Apé’RAW"><b>APÉ’RAW</b><i class="c1"></i><i class="c2"></i><i class="c3"></i><i class="c4"></i></a>';
+}
+
+function debut_html(string $titre): string
+{
+    return '<!doctype html>
 <html lang="fr">
 <head>
 <meta charset="utf-8">
@@ -480,80 +821,61 @@ function page(string $titre, string $contenu, string $actif = ''): void
 <meta name="robots" content="noindex, nofollow">
 <title>' . h($titre) . ' · Espace membre · Apé’RAW</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<style>
-@font-face { font-family: "Anton"; font-weight: 400; font-display: swap; src: url("/polices/anton-latin-400-normal.woff2") format("woff2"); }
-@font-face { font-family: "Inter"; font-weight: 400; font-display: swap; src: url("/polices/inter-latin-400-normal.woff2") format("woff2"); }
-@font-face { font-family: "Inter"; font-weight: 600; font-display: swap; src: url("/polices/inter-latin-600-normal.woff2") format("woff2"); }
-@font-face { font-family: "IBM Plex Mono"; font-weight: 500; font-display: swap; src: url("/polices/ibm-plex-mono-latin-500-normal.woff2") format("woff2"); }
-*, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
-body { margin: 0; background: #141312; color: #EFECE6; font-family: "Inter", system-ui, sans-serif; font-size: 17px; line-height: 1.5; }
-a { color: #EFECE6; }
-.page { max-width: 820px; margin: 0 auto; padding: 20px 20px 80px; }
-.haut { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 20px; padding-bottom: 16px; border-bottom: 2px solid #4A4642; margin-bottom: 28px; }
-.marque { font-family: "Anton", Impact, sans-serif; font-size: 26px; text-transform: uppercase; text-decoration: none; }
-.marque span { color: #E5484D; }
-.haut nav { display: flex; gap: 6px 16px; align-items: center; flex-wrap: wrap; }
-.mono, .haut nav a, .lien { font-family: "IBM Plex Mono", monospace; font-size: 13px; font-weight: 500; letter-spacing: 2px; text-transform: uppercase; }
-.haut nav a { text-decoration: none; padding: 6px 0; border-bottom: 2px solid transparent; }
-.haut nav a[aria-current] { border-color: #E5484D; }
-.lien { background: none; border: 0; color: #EFECE6; text-decoration: underline; cursor: pointer; padding: 0; }
-.sortie { margin: 0; display: inline; }
-h1 { font-family: "Anton", Impact, sans-serif; font-weight: 400; font-size: 40px; line-height: 1.05; text-transform: uppercase; margin: 0 0 8px; }
-h2 { font-family: "Anton", Impact, sans-serif; font-weight: 400; font-size: 26px; text-transform: uppercase; margin: 40px 0 12px; }
-.aide { color: #A39E96; margin: 0 0 20px; }
-.bandeau { padding: 14px 16px; margin: 0 0 24px; border-left: 4px solid #C6E03A; background: #1F1D1B; }
-.bandeau.erreur { border-color: #E5484D; }
-.bandeau p { margin: 0; }
-.carte { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; padding: 16px 0; border-bottom: 1px solid #4A4642; }
-.carte .quoi { flex: 1 1 320px; min-width: 0; }
-.carte .quand, .petit { font-family: "IBM Plex Mono", monospace; font-size: 14px; font-weight: 500; letter-spacing: 1px; color: #A39E96; }
-.carte .titre { font-weight: 600; font-size: 19px; }
-.tag { display: inline-block; font-family: "IBM Plex Mono", monospace; font-size: 12px; font-weight: 500; letter-spacing: 2px; text-transform: uppercase; padding: 2px 8px; margin-right: 8px; color: #141312; vertical-align: 2px; background: #EFECE6; }
-.tag.rouge { background: #E5484D; } .tag.vert { background: #C6E03A; } .tag.gris { background: #A39E96; }
-.actions { display: flex; gap: 10px; flex-wrap: wrap; }
-.bouton, button.bouton { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 10px 18px; border: 2px solid #EFECE6; background: transparent; color: #EFECE6; font-family: "IBM Plex Mono", monospace; font-size: 13px; font-weight: 500; letter-spacing: 2px; text-transform: uppercase; text-decoration: none; cursor: pointer; }
-.bouton.plein { background: #E5484D; border-color: #E5484D; color: #141312; font-family: "Anton", Impact, sans-serif; font-size: 20px; letter-spacing: 1px; }
-.bouton.vert { background: #C6E03A; border-color: #C6E03A; color: #141312; }
-.bouton.danger { border-color: #E5484D; color: #E5484D; }
-form.champs { display: flex; flex-direction: column; gap: 18px; }
-label, legend { display: block; font-family: "IBM Plex Mono", monospace; font-size: 13px; font-weight: 500; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 6px; color: #C9C4BB; }
-fieldset { border: 0; padding: 0; margin: 0; }
-input[type=text], input[type=email], input[type=tel], input[type=url], input[type=date], input[type=time], input[type=number], input[type=password], select, textarea { width: 100%; min-height: 48px; padding: 10px 12px; border: 2px solid #4A4642; background: #EFECE6; color: #141312; font: inherit; font-size: 17px; border-radius: 0; }
-textarea { min-height: 110px; resize: vertical; }
-input:focus, select:focus, textarea:focus, .bouton:focus, button:focus, a:focus { outline: 3px solid #C6E03A; outline-offset: 2px; }
-.ligne { display: flex; gap: 14px; flex-wrap: wrap; }
-.ligne > div { flex: 1 1 180px; }
-.choix { display: flex; gap: 10px; flex-wrap: wrap; }
-.choix label { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 8px 14px; border: 2px solid #4A4642; color: #EFECE6; margin: 0; cursor: pointer; text-transform: none; letter-spacing: 0; font-family: "Inter", sans-serif; font-size: 17px; }
-.choix input, .case input { width: 20px; height: 20px; accent-color: #E5484D; flex: none; }
-.case { display: flex; gap: 10px; align-items: flex-start; text-transform: none; letter-spacing: 0; font-family: "Inter", sans-serif; font-size: 17px; color: #EFECE6; }
-.note { color: #A39E96; font-size: 15px; margin: 6px 0 0; }
-.boutons { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
-details { margin-top: 32px; }
-summary { cursor: pointer; font-family: "IBM Plex Mono", monospace; font-size: 14px; letter-spacing: 2px; text-transform: uppercase; }
-.boite { margin-top: 28px; padding: 20px; border: 2px solid #4A4642; }
-.boite h2 { margin-top: 0; }
-.grille { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; }
-.fiche { padding: 18px; border: 2px solid #4A4642; }
-.fiche .nom { font-weight: 600; font-size: 19px; }
-.fiche p { margin: 6px 0 0; }
-.chiffre { font-family: "Anton", Impact, sans-serif; font-size: 44px; line-height: 1; }
-table { width: 100%; border-collapse: collapse; font-size: 16px; }
-th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #4A4642; vertical-align: top; }
-th { font-family: "IBM Plex Mono", monospace; font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color: #A39E96; font-weight: 500; }
-.pied { margin-top: 48px; color: #A39E96; font-size: 15px; }
-.cache { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
-</style>
+<style>' . css_espace() . '</style>
 </head>
-<body>
-<div class="page">
-<header class="haut">
-<a class="marque" href="/espace/">Apé’RAW <span>· membres</span></a>
-<nav>' . $nav . '</nav>
-</header>
-' . $contenu . '
+<body>';
+}
+
+/** Une page de l'espace, avec la barre latérale (membre connecté) ou centrée (connexion, demande d'adhésion…). */
+function page(string $titre, string $contenu, string $actif = ''): void
+{
+    $m = moi();
+    if (!$m) {
+        echo debut_html($titre) . '<div class="seul"><div class="boite-seule">' . logo_html() . $contenu
+            . '<p class="mono"><a href="' . h(agenda_lien('accueil')) . '">← Le site d’Apé’RAW</a></p></div></div></body></html>';
+        exit;
+    }
+    $groupes = [
+        'Mon espace' => [
+            'accueil' => ['/espace/', 'Accueil', 0],
+            'partage' => ['?p=partage', 'Partage d’images', 0],
+            'rendez-vous' => ['?p=rendez-vous', 'Rendez-vous', 0],
+            'annuaire' => ['?p=annuaire', 'Annuaire', 0],
+            'profil' => ['?p=profil', 'Mon profil', 0],
+        ],
+    ];
+    if (est_bureau($m)) {
+        $groupes['Bureau'] = [
+            'bureau' => ['?p=bureau', 'Tableau de bord', 0],
+            'membres' => ['?p=membres', 'Membres', count(demandes_en_attente())],
+            'dates' => ['?p=dates', 'Dates et éditions', 0],
+            'partages' => ['?p=partages', 'Images de l’apéro', 0],
+            'ecrire' => ['?p=ecrire', 'Écrire aux membres', 0],
+            'reunions' => ['?p=reunions', 'Réunions', 0],
+            'documents' => ['?p=documents', 'Documents', 0],
+        ];
+    }
+    $nav = '';
+    foreach ($groupes as $nom => $liens) {
+        $nav .= '<div class="groupe"><h4>' . h($nom) . '</h4>';
+        foreach ($liens as $k => [$url, $libelle, $n]) {
+            $nav .= '<a href="' . $url . '"' . ($k === $actif ? ' aria-current="page"' : '') . '><span>' . h($libelle) . '</span>' . ($n > 0 ? '<span class="pastille">' . $n . '</span>' : '') . '</a>';
+        }
+        $nav .= '</div>';
+    }
+    echo debut_html($titre) . '
+<div class="app">
+<aside class="barre">
+' . logo_html() . '<p class="sous-logo">Espace membre</p>
+<div class="qui">' . avatar($m) . '<div><small>' . (est_bureau($m) ? 'Bureau' : 'Membre') . '</small><b>' . h(nom_complet($m)) . '</b></div></div>
+<details class="menu" open><summary class="mono">Menu</summary><nav aria-label="Menu de l’espace membre">' . $nav . '</nav></details>
+<div class="bas-barre"><a class="mono" href="' . h(agenda_lien('accueil')) . '">Le site</a><form method="post" action="/espace/"><input type="hidden" name="action" value="deconnexion">' . champ_jeton() . '<button type="submit" class="lien">Sortir</button></form></div>
+</aside>
+<main><div class="vue">' . $contenu . '</div></main>
 </div>
+<script>
+if (window.matchMedia("(max-width: 900px)").matches) { var d = document.querySelector(".menu"); if (d) d.removeAttribute("open"); }
+</script>
 </body>
 </html>';
     exit;
