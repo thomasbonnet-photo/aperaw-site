@@ -20,9 +20,9 @@ Pour regarder sans serveur : `python3 source/build.py --apercu`, puis ouvrir `ap
 
 ## Mise en ligne chez o2switch
 
-- Le dépôt est cloné dans le cPanel (« Git Version Control »).
-- Le domaine aperawangers.fr pointe sur le dossier `site/` du dépôt.
-- Pour publier une nouvelle version : « Update from Remote » dans le cPanel, ou automatiquement par une tâche cron (`git pull`).
+- Le dépôt est cloné dans le cPanel (« Git Version Control ») dans `/home/both7533/aperaw-site`.
+- Le fichier `.cpanel.yml` copie le dossier `site/` dans `public_html`, le dossier du domaine aperawangers.fr. Le reste du dépôt (source, photos d’origine) n’est jamais en ligne.
+- Pour publier une nouvelle version : dans le cPanel, Git Version Control › Gérer › « Pull or Deploy » : « Update from Remote », puis « Deploy HEAD Commit ».
 - Quand le certificat SSL est en place, activer la redirection https dans `source/build.py` (bloc HTACCESS) et relancer la fabrication.
 
 ## À compléter
