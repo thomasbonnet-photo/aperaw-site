@@ -5,7 +5,7 @@
 
 On modifie les textes dans source/pages/, puis on relance ce script.
 """
-import json, os, re, shutil, sys
+import json, os, re, shutil, subprocess, sys
 from PIL import Image
 
 # ------------------------------------------------------------------ réglages
@@ -124,20 +124,9 @@ def pied():
 </footer>'''
 
 
-EVENEMENT = {
-    '@context': 'https://schema.org', '@type': 'Event',
-    'name': 'Apé’RAW : le premier apéro de l’année',
-    'startDate': '2027-01-13T19:30:00+01:00',
-    'eventStatus': 'https://schema.org/EventScheduled',
-    'eventAttendanceMode': 'https://schema.org/OfflineEventAttendanceMode',
-    'isAccessibleForFree': True,
-    'description': 'L’apéro des passionnés d’image, amateurs comme pros, photo et vidéo. Gratuit, ouvert à tous.',
-    'image': [SITE + '/photos/partage.jpg'],
-    'location': {'@type': 'Place', 'name': 'WeForge', 'address': {
-        '@type': 'PostalAddress', 'streetAddress': '25 rue Lenepveu', 'postalCode': '49100',
-        'addressLocality': 'Angers', 'addressCountry': 'FR'}},
-    'organizer': {'@type': 'Organization', 'name': 'Apé’RAW', 'url': SITE},
-}
+# Pages dont une partie vient des dates saisies dans l'espace du bureau (/espace) :
+# elles deviennent des pages PHP sur le serveur ; l'aperçu en garde une photo.
+PAGES_PHP = {'index', 'agenda'}
 
 
 def page_html(nom, titre, description, actif, indexee):
@@ -160,7 +149,10 @@ def page_html(nom, titre, description, actif, indexee):
     canon = f'\n<link rel="canonical" href="{url}">' if indexee else ''
     ld = ''
     if nom == 'index':
-        ld = '\n<script type="application/ld+json">' + json.dumps(EVENEMENT, ensure_ascii=False) + '</script>'
+        ld = f"\n<?= agenda_jsonld('{SITE}') ?>"
+    corps = (corps.replace('{{php:hero}}', '<?= agenda_hero_html() ?>')
+                  .replace('{{php:agenda}}', '<?= agenda_articles_html() ?>')
+                  .replace('{{php:annee}}', '<?= agenda_annee() ?>'))
     apercu = ' data-apercu' if APERCU else ''
     recherche = ('\n<meta name="claude:search" content="Aperçu du site de l’association Apé’RAW, l’apéro mensuel des passionnés d’image à Angers : '
                  'accueil, esprit et charte, agenda, galerie de photos, adhésion, groupe WhatsApp, contact. Site sombre, typographie Anton en capitales, touches de rouge et de vert acide.">') if APERCU else ''
@@ -227,7 +219,7 @@ FAVICON = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect w
 
 HTACCESS = '''# Apé'RAW · réglages du serveur (o2switch)
 Options -Indexes
-DirectoryIndex index.html
+DirectoryIndex index.php index.html
 ErrorDocument 404 /404.html
 AddDefaultCharset UTF-8
 AddType image/webp .webp
@@ -243,12 +235,19 @@ RewriteRule ^ https://aperawangers.fr%{REQUEST_URI} [L,R=301]
 
 # Les fichiers de fabrication ne sont jamais servis
 RewriteRule ^(\\.git|source|apercu|README)(/|$) - [R=404,L]
+RewriteRule ^(_|dates-depart\\.json) - [R=404,L]
 
 # /agenda.html -> /agenda
 RewriteCond %{THE_REQUEST} \\s/([^.?\\s]+)\\.html[\\s?]
 RewriteRule ^ /%1 [R=301,L]
 
-# /agenda -> agenda.html
+# /agenda -> agenda.php (pages qui lisent les dates du bureau)
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteCond %{REQUEST_FILENAME}.php -f
+RewriteRule ^(.+)$ $1.php [L]
+
+# /esprit -> esprit.html
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteCond %{REQUEST_FILENAME}.html -f
@@ -280,13 +279,36 @@ def main():
     for f in ('site.css', 'site.js'):
         shutil.copy(os.path.join(SOURCE, f), SORTIE)
     open(os.path.join(SORTIE, 'favicon.svg'), 'w').write(FAVICON)
+    for f in ('_agenda.php', 'dates-depart.json'):
+        shutil.copy(os.path.join(SOURCE, f), SORTIE)
     for nom, titre, description, actif, indexee in PAGES:
-        open(os.path.join(SORTIE, nom + '.html'), 'w', encoding='utf-8').write(
-            page_html(nom, titre, description, actif, indexee))
+        html = page_html(nom, titre, description, actif, indexee)
+        if nom not in PAGES_PHP:
+            open(os.path.join(SORTIE, nom + '.html'), 'w', encoding='utf-8').write(html)
+            continue
+        if not APERCU:
+            open(os.path.join(SORTIE, nom + '.php'), 'w', encoding='utf-8').write(
+                "<?php require __DIR__ . '/_agenda.php'; ?>\n" + html)
+            continue
+        # Aperçu (sans serveur) : on fait tourner le PHP ici et on garde la page obtenue.
+        tmp = os.path.join(SORTIE, '_apercu-' + nom + '.php')
+        open(tmp, 'w', encoding='utf-8').write(
+            "<?php define('AGENDA_APERCU', true); require __DIR__ . '/_agenda.php'; ?>\n" + html)
+        rendu = subprocess.run(['php', tmp], capture_output=True, text=True, check=True).stdout
+        os.remove(tmp)
+        open(os.path.join(SORTIE, nom + '.html'), 'w', encoding='utf-8').write(rendu)
+    if APERCU:
+        for f in ('_agenda.php', 'dates-depart.json'):
+            os.remove(os.path.join(SORTIE, f))
     if not APERCU:
         shutil.copy(os.path.join(SOURCE, 'envoi.php'), SORTIE)
+        os.makedirs(os.path.join(SORTIE, 'espace'), exist_ok=True)
+        shutil.copy(os.path.join(SOURCE, 'espace', 'index.php'), os.path.join(SORTIE, 'espace'))
+        for ancien in ('index.html', 'agenda.html'):  # remplacés par les pages PHP
+            if os.path.exists(os.path.join(SORTIE, ancien)):
+                os.remove(os.path.join(SORTIE, ancien))
         open(os.path.join(SORTIE, '.htaccess'), 'w').write(HTACCESS)
-        open(os.path.join(SORTIE, 'robots.txt'), 'w').write(f'User-agent: *\nAllow: /\n\nSitemap: {SITE}/sitemap.xml\n')
+        open(os.path.join(SORTIE, 'robots.txt'), 'w').write(f'User-agent: *\nAllow: /\nDisallow: /espace/\n\nSitemap: {SITE}/sitemap.xml\n')
         urls = ''.join(f'  <url><loc>{SITE}{"/" if n == "index" else "/" + n}</loc></url>\n'
                        for n, _, _, _, idx in PAGES if idx)
         open(os.path.join(SORTIE, 'sitemap.xml'), 'w').write(

@@ -1,6 +1,6 @@
 # Apé'RAW · réglages du serveur (o2switch)
 Options -Indexes
-DirectoryIndex index.html
+DirectoryIndex index.php index.html
 ErrorDocument 404 /404.html
 AddDefaultCharset UTF-8
 AddType image/webp .webp
@@ -16,12 +16,19 @@ RewriteRule ^ https://aperawangers.fr%{REQUEST_URI} [L,R=301]
 
 # Les fichiers de fabrication ne sont jamais servis
 RewriteRule ^(\.git|source|apercu|README)(/|$) - [R=404,L]
+RewriteRule ^(_|dates-depart\.json) - [R=404,L]
 
 # /agenda.html -> /agenda
 RewriteCond %{THE_REQUEST} \s/([^.?\s]+)\.html[\s?]
 RewriteRule ^ /%1 [R=301,L]
 
-# /agenda -> agenda.html
+# /agenda -> agenda.php (pages qui lisent les dates du bureau)
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteCond %{REQUEST_FILENAME}.php -f
+RewriteRule ^(.+)$ $1.php [L]
+
+# /esprit -> esprit.html
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteCond %{REQUEST_FILENAME}.html -f

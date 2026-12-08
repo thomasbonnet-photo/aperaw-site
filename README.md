@@ -25,6 +25,15 @@ Pour regarder sans serveur : `python3 source/build.py --apercu`, puis ouvrir `ap
 - Pour publier une nouvelle version : dans le cPanel, Git Version Control › Gérer › « Pull or Deploy » : « Update from Remote », puis « Deploy HEAD Commit ».
 - Certificat SSL Let’s Encrypt installé dans le cPanel (renouvelé automatiquement par o2switch). Le site redirige toujours vers https://aperawangers.fr.
 
+## L’espace du bureau (les dates)
+
+- Adresse : https://aperawangers.fr/espace/ — mot de passe du bureau (choisi par le bureau, jamais dans ce dépôt).
+- Ce qu’on y saisit (apéros, petits formats, workshops) s’affiche tout de suite sur la page Agenda et en haut de l’accueil ; une date passée disparaît toute seule.
+- Sans aucune date saisie, l’accueil annonce le prochain 2e mercredi du mois (19 h 30, WeForge).
+- Les données sont hors du site, dans `/home/both7533/aperaw-donnees/` (`dates.json`, l’accès, les sauvegardes) : une mise à jour du site ne les touche pas.
+- Le code : `source/_agenda.php` (lecture et mise en forme des dates), `source/espace/index.php` (l’espace), `source/dates-depart.json` (les dates de départ, utilisées tant que rien n’est saisi).
+- Mot de passe oublié : supprimer `acces.json` dans `aperaw-donnees` (gestionnaire de fichiers du cPanel), y créer `premiere-fois.txt` contenant une longue clé, puis ouvrir https://aperawangers.fr/espace/?cle=LA-CLE pour en choisir un nouveau.
+
 ## À compléter
 
 - Les crédits des photographes (galerie).

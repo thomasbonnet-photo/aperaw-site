@@ -3,3 +3,4 @@ deployment:
   tasks:
     - export DEPLOYPATH=/home/both7533/public_html/
     - /bin/cp -R site/. $DEPLOYPATH
+    - /bin/rm -f ${DEPLOYPATH}index.html ${DEPLOYPATH}agenda.html

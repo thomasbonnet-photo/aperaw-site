@@ -1,0 +1,109 @@
+{
+  "modifie": "2026-12-08T12:15:00+01:00",
+  "dates": [
+    {
+      "id": "apero-2027-01",
+      "type": "apero",
+      "date": "2027-01-13",
+      "quand": "",
+      "heure": "19:30",
+      "heure_fin": "",
+      "lieu": "WeForge",
+      "precision": "",
+      "titre": "Apé’RAW : le premier de l’année",
+      "texte": "Gratuit, ouvert à tous. Tour de table à 20 h pile.",
+      "bouton": "premiere"
+    },
+    {
+      "id": "apero-2027-02",
+      "type": "apero",
+      "date": "2027-02-10",
+      "quand": "",
+      "heure": "19:30",
+      "heure_fin": "",
+      "lieu": "WeForge",
+      "precision": "",
+      "titre": "Apé’RAW",
+      "texte": "Gratuit, ouvert à tous. Partage d’images sur inscription, le jour même avant midi.",
+      "bouton": "premiere"
+    },
+    {
+      "id": "workshop-eliya",
+      "type": "workshop",
+      "date": "2027-03-10",
+      "quand": "",
+      "heure": "08:30",
+      "heure_fin": "18:30",
+      "lieu": "Angers",
+      "precision": "",
+      "titre": "La photo de modèle, avec Eliya",
+      "texte": "Direction artistique, direction de modèle, composition : une journée de pratique, en intérieur et en extérieur, déjeuner inclus. 749 €, 6 places seulement. Réservations dès le mardi 5 janvier, par mail.",
+      "bouton": "reserver"
+    },
+    {
+      "id": "apero-2027-03",
+      "type": "apero",
+      "date": "2027-03-10",
+      "quand": "",
+      "heure": "19:30",
+      "heure_fin": "",
+      "lieu": "WeForge",
+      "precision": "",
+      "titre": "Apé’RAW",
+      "texte": "Gratuit, ouvert à tous.",
+      "bouton": "premiere"
+    },
+    {
+      "id": "apero-2027-04",
+      "type": "apero",
+      "date": "2027-04-14",
+      "quand": "",
+      "heure": "19:30",
+      "heure_fin": "",
+      "lieu": "WeForge",
+      "precision": "",
+      "titre": "Apé’RAW",
+      "texte": "Gratuit, ouvert à tous.",
+      "bouton": "premiere"
+    },
+    {
+      "id": "sortie-photo",
+      "type": "petit",
+      "date": "",
+      "quand": "Date à venir",
+      "heure": "",
+      "heure_fin": "",
+      "lieu": "",
+      "precision": "8 à 10 personnes",
+      "titre": "Sortie photo : on shoote",
+      "texte": "Un défi, sans classement : une couleur, un seul objectif fixe, 12 photos maximum… Les adhérents ont la priorité.",
+      "bouton": "partant"
+    },
+    {
+      "id": "lecture-portfolio",
+      "type": "petit",
+      "date": "",
+      "quand": "Date à venir",
+      "heure": "",
+      "heure_fin": "",
+      "lieu": "",
+      "precision": "6 à 8 personnes",
+      "titre": "Lecture de portfolio",
+      "texte": "15 à 20 tirages, 20 minutes chacun, avec un animateur. D’abord le silence, puis ce qui marche, puis ce qui peut se creuser.",
+      "bouton": "partant"
+    },
+    {
+      "id": "raw-pas",
+      "type": "petit",
+      "date": "",
+      "quand": "Un midi par mois",
+      "heure": "",
+      "heure_fin": "",
+      "lieu": "",
+      "precision": "pour ceux qui vivent de l’image",
+      "titre": "Le RAW’pas",
+      "texte": "Le métier, le business, entre pros et ceux qui se lancent. Sans animateur. Ni pitch, ni cartes de visite.",
+      "bouton": "savoir"
+    }
+  ]
+}

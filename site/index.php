@@ -1,3 +1,4 @@
+<?php require __DIR__ . '/_agenda.php'; ?>
 <!doctype html>
 <html lang="fr">
 <head>
@@ -19,7 +20,7 @@
 <link rel="preload" href="/polices/anton-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/site.css">
 <script src="/site.js" defer></script>
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Event", "name": "Apé’RAW : le premier apéro de l’année", "startDate": "2027-01-13T19:30:00+01:00", "eventStatus": "https://schema.org/EventScheduled", "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode", "isAccessibleForFree": true, "description": "L’apéro des passionnés d’image, amateurs comme pros, photo et vidéo. Gratuit, ouvert à tous.", "image": ["https://aperawangers.fr/photos/partage.jpg"], "location": {"@type": "Place", "name": "WeForge", "address": {"@type": "PostalAddress", "streetAddress": "25 rue Lenepveu", "postalCode": "49100", "addressLocality": "Angers", "addressCountry": "FR"}}, "organizer": {"@type": "Organization", "name": "Apé’RAW", "url": "https://aperawangers.fr"}}</script>
+<?= agenda_jsonld('https://aperawangers.fr') ?>
 </head>
 <body>
 <a class="aller-au-contenu" href="#contenu">Aller au contenu</a>
@@ -45,9 +46,7 @@
 <img src="/photos/tour-de-table-bar-plein-800.webp" srcset="/photos/tour-de-table-bar-plein-800.webp 800w, /photos/tour-de-table-bar-plein-1600.webp 1600w" sizes="100vw" decoding="async" width="1600" height="1066" alt="Le tour de table dans un bar plein" style="position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; animation: heroFade 24s infinite; animation-delay: 16s">
 <div style="position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: linear-gradient(180deg, rgba(20,19,18,0.55) 0%, rgba(20,19,18,0.25) 35%, rgba(20,19,18,0.92) 100%)"></div>
 <div style="position: relative; max-width: 1200px; height: 100%; margin: 0 auto; padding: 0 32px 72px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; gap: 20px">
-<p style="margin: 0; font-family: 'IBM Plex Mono', monospace; font-size: 16px; font-weight: 500; letter-spacing: 4px; text-transform: uppercase; color: #E5484D">Prochain Apé’RAW</p>
-<h1 style="margin: 0; font-family: 'Anton', Impact, sans-serif; font-weight: 400; font-size: clamp(64px, 10vw, 150px); line-height: 0.95; text-transform: uppercase">Mercredi<br>13 janvier</h1>
-<p style="margin: 0; font-family: 'IBM Plex Mono', monospace; font-size: 18px; font-weight: 500; letter-spacing: 3px; text-transform: uppercase">19 h 30 · WeForge · 25 rue Lenepveu, Angers · Gratuit</p>
+<?= agenda_hero_html() ?>
 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px 32px; margin-top: 12px">
 <a href="/premiere-fois" style="display: inline-flex; align-items: center; min-height: 60px; box-sizing: border-box; padding: 16px 32px; background: #E5484D; color: #141312; font-family: 'Anton', Impact, sans-serif; font-size: 24px; letter-spacing: 1px; text-transform: uppercase; text-decoration: none">Viens à ta première fois →</a>
 <a href="/agenda" style="display: inline-flex; align-items: center; min-height: 48px; font-family: 'IBM Plex Mono', monospace; font-size: 15px; font-weight: 500; letter-spacing: 3px; text-transform: uppercase; color: #EFECE6">Tout l’agenda</a>
