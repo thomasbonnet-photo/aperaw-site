@@ -1,0 +1,43 @@
+<section>
+<div style="max-width: 1200px; margin: 0 auto; padding: 96px 32px; box-sizing: border-box; display: flex; flex-wrap: wrap; gap: 56px">
+<div style="flex: 1 1 380px; display: flex; flex-direction: column; gap: 24px">
+<p style="margin: 0; font-family: 'IBM Plex Mono', monospace; font-size: 15px; font-weight: 500; letter-spacing: 4px; text-transform: uppercase; color: #A39E96">Rejoindre le groupe</p>
+<h1 style="margin: 0; font-family: 'Anton', Impact, sans-serif; font-weight: 400; font-size: clamp(48px, 5.6vw, 84px); line-height: 0.98; text-transform: uppercase">Reste dans la boucle</h1>
+<p style="margin: 0; font-size: 20px; color: #C9C4BB">Les dates, les petits formats, les coups de main entre membres : tout passe par le groupe WhatsApp.</p>
+<div style="display: flex; flex-direction: column">
+<div style="display: flex; gap: 20px; padding: 16px 0; border-bottom: 2px solid #4A4642"><span style="width: 40px; flex: none; font-family: 'Anton', Impact, sans-serif; font-size: 28px; color: #E5484D">01</span><span>Tu remplis le formulaire : la charte, et ton choix pour les photos.</span></div>
+<div style="display: flex; gap: 20px; padding: 16px 0; border-bottom: 2px solid #4A4642"><span style="width: 40px; flex: none; font-family: 'Anton', Impact, sans-serif; font-size: 28px; color: #E5484D">02</span><span>Le lien du groupe s’affiche.</span></div>
+<div style="display: flex; gap: 20px; padding: 16px 0; border-bottom: 2px solid #4A4642"><span style="width: 40px; flex: none; font-family: 'Anton', Impact, sans-serif; font-size: 28px; color: #E5484D">03</span><span>Un admin valide ton entrée. Bienvenue !</span></div>
+</div>
+<p style="margin: 0; font-family: 'Caveat', cursive; font-weight: 700; font-size: 32px; color: #C6E03A; transform: rotate(-2deg); align-self: flex-start">une seule fois, valable un an</p>
+</div>
+
+<div style="flex: 999 1 520px; min-width: 0; background: #EFECE6; color: #141312; padding: 40px; box-sizing: border-box">
+
+
+<form method="post" action="{{envoi:rejoindre}}" style="display: flex; flex-direction: column; gap: 20px; margin: 0">
+<input type="hidden" name="type" value="rejoindre"><input type="hidden" name="t" value="">
+<p class="piege" aria-hidden="true"><label>Ne pas remplir <input type="text" name="site_web" tabindex="-1" autocomplete="off"></label></p>
+<p style="margin: 0; font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 500; letter-spacing: 3px; text-transform: uppercase; color: #5E5A55">Étape 1 sur 3 · le formulaire</p>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="prenom" style="font-weight: 600">Ton prénom</label>
+<input id="prenom" name="prenom" type="text" required maxlength="80" autocomplete="given-name" style="min-height: 48px; box-sizing: border-box; padding: 10px 14px; background: #FFFFFF; color: #141312; border: 2px solid #5E5A55; font-family: 'Inter', Arial, sans-serif; font-size: 18px">
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="contact" style="font-weight: 600">Ton e-mail ou ton téléphone</label>
+<input id="contact" name="contact" type="text" required maxlength="120" autocomplete="email" style="min-height: 48px; box-sizing: border-box; padding: 10px 14px; background: #FFFFFF; color: #141312; border: 2px solid #5E5A55; font-family: 'Inter', Arial, sans-serif; font-size: 18px">
+</div>
+<fieldset style="margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 8px">
+<legend style="padding: 0; margin-bottom: 8px; font-weight: 600">Les photos pendant les soirées</legend>
+<label style="display: flex; gap: 12px; align-items: flex-start; min-height: 44px; cursor: pointer"><input type="radio" name="droit" value="oui" required style="width: 22px; height: 22px; margin: 2px 0 0; accent-color: #141312"><span>Oui, je veux bien apparaître sur les photos publiées par l’asso.</span></label>
+<label style="display: flex; gap: 12px; align-items: flex-start; min-height: 44px; cursor: pointer"><input type="radio" name="droit" value="non" style="width: 22px; height: 22px; margin: 2px 0 0; accent-color: #141312"><span>Non, je préfère ne pas apparaître. L’accueil s’en souviendra, sans badge.</span></label>
+</fieldset>
+<label style="display: flex; gap: 12px; align-items: flex-start; min-height: 44px; cursor: pointer"><input type="checkbox" name="charte" value="oui" required style="width: 22px; height: 22px; margin: 2px 0 0; accent-color: #141312"><span>J’ai lu et j’accepte <a href="{{lien:esprit}}" style="color: #C0392B">la charte Apé’RAW</a>.</span></label>
+
+<button type="submit" style="align-self: flex-start; min-height: 60px; padding: 16px 32px; background: #E5484D; color: #141312; border: 0; font-family: 'Anton', Impact, sans-serif; font-size: 22px; letter-spacing: 1px; text-transform: uppercase; cursor: pointer">Envoyer</button>
+<p style="margin: 0; font-size: 14px; color: #5E5A55">Tes coordonnées servent seulement à t’ajouter au groupe et à te donner des nouvelles d’Apé’RAW. Tu peux changer d’avis à tout moment : un message suffit, et une photo publiée est retirée sur simple demande. Le détail : <a href="{{lien:mentions-legales}}#donnees" style="color: #C0392B">tes données</a>.</p>
+</form>
+
+</div>
+</div>
+</section>

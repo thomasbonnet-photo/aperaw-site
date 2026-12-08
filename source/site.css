@@ -1,0 +1,105 @@
+/* Apé'RAW · styles communs (le reste est écrit directement dans les pages) */
+
+@font-face { font-family: 'Anton'; font-weight: 400; font-display: swap; src: url('polices/anton-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Inter'; font-weight: 400; font-display: swap; src: url('polices/inter-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Inter'; font-weight: 600; font-display: swap; src: url('polices/inter-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 400; font-display: swap; src: url('polices/ibm-plex-mono-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 500; font-display: swap; src: url('polices/ibm-plex-mono-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 700; font-display: swap; src: url('polices/ibm-plex-mono-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Caveat'; font-weight: 600; font-display: swap; src: url('polices/caveat-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Caveat'; font-weight: 700; font-display: swap; src: url('polices/caveat-latin-700-normal.woff2') format('woff2'); }
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body { margin: 0; background: #141312; color: #EFECE6; font-family: 'Inter', Arial, sans-serif; font-size: 18px; line-height: 1.5; }
+img { max-width: 100%; height: auto; }
+main { display: block; overflow-x: clip; }
+a { color: #E5484D; }
+a:hover { color: #EFECE6; }
+sup { font-size: 0.6em; line-height: 0; }
+:focus-visible { outline: 3px solid #C6E03A; outline-offset: 3px; }
+@keyframes heroFade { 0% { opacity: 0 } 4% { opacity: 1 } 25% { opacity: 1 } 29% { opacity: 0 } 100% { opacity: 0 } }
+@media (prefers-reduced-motion: reduce) { .hero img { animation: none !important; } html { scroll-behavior: auto; } }
+
+.aller-au-contenu { position: absolute; left: -9999px; top: 0; background: #C6E03A; color: #141312; padding: 12px 16px; z-index: 10; }
+.aller-au-contenu:focus { left: 8px; top: 8px; }
+.piege { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+
+/* ---------- Le menu ---------- */
+.menu { width: 100%; background: #141312; color: #EFECE6; border-bottom: 1px solid #4A4642; position: sticky; top: 0; z-index: 5; }
+.menu nav { max-width: 1200px; margin: 0 auto; padding: 16px 32px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 32px; }
+.logo { position: relative; display: inline-block; padding: 8px 14px 6px; text-decoration: none; color: #EFECE6; }
+.logo span:first-child { font-family: 'Anton', Impact, sans-serif; font-size: 30px; line-height: 1; letter-spacing: 0.5px; }
+.logo .coin { position: absolute; width: 10px; height: 10px; border: 0 solid #E5484D; }
+.logo .c1 { left: 0; top: 0; border-top-width: 3px; border-left-width: 3px; }
+.logo .c2 { right: 0; top: 0; border-top-width: 3px; border-right-width: 3px; }
+.logo .c3 { left: 0; bottom: 0; border-bottom-width: 3px; border-left-width: 3px; }
+.logo .c4 { right: 0; bottom: 0; border-bottom-width: 3px; border-right-width: 3px; }
+.menu-liens { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px; }
+.menu-liens a.lien { display: inline-flex; align-items: center; min-height: 44px; font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 500; letter-spacing: 2px; text-transform: uppercase; text-decoration: none; color: #A39E96; border-bottom: 2px solid transparent; }
+.menu-liens a.lien:hover { color: #EFECE6; }
+.menu-liens a.lien[aria-current="page"] { color: #EFECE6; border-bottom-color: #E5484D; }
+.bouton-rejoindre { display: inline-flex; align-items: center; min-height: 44px; padding: 10px 20px; background: #E5484D; color: #141312; font-family: 'Anton', Impact, sans-serif; font-size: 18px; letter-spacing: 1px; text-transform: uppercase; text-decoration: none; }
+.bouton-rejoindre:hover { background: #EFECE6; color: #141312; }
+.menu-bouton { display: none; min-height: 44px; padding: 8px 14px; background: transparent; color: #EFECE6; border: 2px solid #4A4642; font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 500; letter-spacing: 2px; text-transform: uppercase; cursor: pointer; }
+@media (max-width: 900px) {
+  .menu nav { padding: 12px 20px; }
+  .menu-bouton { display: inline-flex; align-items: center; }
+  .js .menu-liens { display: none; width: 100%; flex-direction: column; align-items: flex-start; padding: 8px 0 16px; }
+  .js .menu.ouvert .menu-liens { display: flex; }
+  .menu-liens a.lien { font-size: 15px; }
+}
+
+/* ---------- Ajustements téléphone pour les pages de la maquette ---------- */
+@media (max-width: 700px) {
+  body { font-size: 17px; }
+  main section > div { padding-left: 20px !important; padding-right: 20px !important; }
+  main section > div[style*="padding: 112px"], main section > div[style*="padding: 96px"] { padding-top: 64px !important; padding-bottom: 64px !important; }
+  .hero > div:last-child { padding: 0 20px 48px !important; }
+  main h2[style*="font-size: 64px"] { font-size: 48px !important; }
+  main [style*="padding: 40px"] { padding: 28px !important; }
+  main [style*="padding: 32px;"] { padding: 24px !important; }
+  main article > div[style*="width: 140px"] { width: auto !important; }
+  details.faq summary span:first-child { font-size: 22px !important; }
+}
+
+/* ---------- Agenda ---------- */
+.filtre { transition: background .15s, color .15s; }
+article[hidden] { display: none !important; }
+
+/* ---------- Galerie ---------- */
+.vignette { color: #A39E96; }
+.vignette:hover { border-color: #EFECE6 !important; }
+
+/* ---------- FAQ ---------- */
+details.faq summary::-webkit-details-marker { display: none; }
+details.faq .signe::before { content: '+'; }
+details.faq[open] .signe::before { content: '−'; }
+
+/* ---------- Pied de page ---------- */
+.pied { width: 100%; background: #1B1A19; color: #EFECE6; font-size: 16px; line-height: 1.5; border-top: 2px solid #4A4642; }
+.pied .haut { max-width: 1200px; margin: 0 auto; padding: 56px 32px 24px; display: flex; flex-wrap: wrap; gap: 40px; }
+.pied .col { flex: 1 1 180px; display: flex; flex-direction: column; gap: 2px; }
+.pied .col.large { flex: 1 1 260px; gap: 14px; }
+.pied .titre { margin: 0 0 8px; font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 500; letter-spacing: 3px; text-transform: uppercase; color: #E5484D; }
+.pied .col a { color: #EFECE6; text-decoration: none; min-height: 32px; }
+.pied .col a:hover { color: #E5484D; }
+.pied .logo span:first-child { font-size: 36px; }
+.pied .logo .coin { width: 12px; height: 12px; }
+.pied .bas { max-width: 1200px; margin: 0 auto; padding: 20px 32px 32px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; border-top: 1px solid #4A4642; font-family: 'IBM Plex Mono', monospace; font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color: #A39E96; }
+.pied .bas p { margin: 0; }
+.pied .bas a { color: #A39E96; }
+.pied input[type="email"] { flex: 1 1 160px; min-height: 44px; padding: 10px 12px; background: #141312; color: #EFECE6; border: 2px solid #4A4642; font-family: 'Inter', Arial, sans-serif; font-size: 16px; }
+.pied button { min-height: 44px; padding: 10px 18px; background: #EFECE6; color: #141312; border: 0; font-family: 'Anton', Impact, sans-serif; font-size: 16px; letter-spacing: 1px; text-transform: uppercase; cursor: pointer; }
+@media (max-width: 700px) { .pied .haut, .pied .bas { padding-left: 20px; padding-right: 20px; } }
+
+/* ---------- Pages texte (mentions légales, merci) ---------- */
+.texte { max-width: 820px; margin: 0 auto; padding: 96px 32px; }
+.texte h1 { margin: 0 0 24px; font-family: 'Anton', Impact, sans-serif; font-weight: 400; font-size: clamp(44px, 6vw, 80px); line-height: 0.98; text-transform: uppercase; }
+.texte h2 { margin: 48px 0 12px; font-family: 'Anton', Impact, sans-serif; font-weight: 400; font-size: 30px; line-height: 1.1; text-transform: uppercase; }
+.texte p, .texte li { color: #C9C4BB; }
+.texte .surtitre { margin: 0 0 16px; font-family: 'IBM Plex Mono', monospace; font-size: 15px; font-weight: 500; letter-spacing: 4px; text-transform: uppercase; color: #A39E96; }
+.texte .gros-bouton { display: inline-flex; align-items: center; min-height: 60px; padding: 16px 32px; background: #E5484D; color: #141312; font-family: 'Anton', Impact, sans-serif; font-size: 22px; letter-spacing: 1px; text-transform: uppercase; text-decoration: none; }
+.texte .gros-bouton:hover { background: #EFECE6; color: #141312; }
+.texte .note { font-family: 'Caveat', cursive; font-weight: 700; font-size: 32px; color: #C6E03A; transform: rotate(-2deg); display: inline-block; }
+@media (max-width: 700px) { .texte { padding: 64px 20px; } }
