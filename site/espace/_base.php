@@ -11,6 +11,11 @@ const EXPEDITEUR = 'contact@aperawangers.fr';
 const VALIDITE_LIEN = 60 * 60 * 24 * 14;  // un lien d'invitation ou de mot de passe vaut 14 jours
 const PARTAGE_MAX = 5;                    // images par membre et par apéro
 const PARTAGE_GARDE_JOURS = 30;           // les images partagées sont effacées un mois après l'apéro
+const NIVEAUX_RETOUR = [                  // comme sur l'écran des soirées
+    '1' => ['Je montre, c’est tout.', 'On regarde, on applaudit, pas de commentaire.'],
+    '2' => ['Dites-moi ce qui marche.', 'Que du positif.'],
+    '3' => ['Allez-y franchement.', 'Ce qui marche, et ce qui peut se creuser.'],
+];
 
 const PRATIQUES = ['photo' => 'Photo', 'video' => 'Vidéo', 'les-deux' => 'Photo et vidéo'];
 const NIVEAUX = ['amateur' => 'Amateur', 'pro' => 'Pro (j’en vis)', 'en-route' => 'Je me lance'];
@@ -531,6 +536,9 @@ function images_partagees(string $eid): array
             $par[$x[1]][$nom] = filemtime($f);
         }
     }
+    uasort($par, function ($a, $b) {
+        return min($a) <=> min($b);
+    });
     foreach ($par as $mid => $liste) {
         asort($liste);
         $par[$mid] = array_keys($liste);
@@ -662,6 +670,156 @@ function prochaine_reunion(): ?array
     return null;
 }
 
+/** Le niveau de retour et le mot de chaque membre pour un apéro : [id membre => ['niveau' => '2', 'texte' => '…']]. */
+function infos_partage(string $eid): array
+{
+    return lire_json(dossier_partage($eid) . '/infos.json');
+}
+
+function niveau_html(?array $info): string
+{
+    $n = (string) ($info['niveau'] ?? '');
+    if (!isset(NIVEAUX_RETOUR[$n])) {
+        return '<span class="tag gris">Niveau pas choisi</span>';
+    }
+    return '<span class="tag">Niveau ' . $n . '</span> « ' . h(NIVEAUX_RETOUR[$n][0]) . ' »';
+}
+
+// ---------- Les présents ----------
+
+function presences(): array
+{
+    return lire_json(fichier('presences.json'));
+}
+
+/** Le dernier apéro passé (ou celui du jour) qui est dans les dates. */
+function dernier_apero(): ?array
+{
+    $dernier = null;
+    $auj = agenda_aujourdhui();
+    foreach (agenda_toutes() as $e) {
+        if (($e['type'] ?? '') === 'apero' && ($e['date'] ?? '') !== '' && $e['date'] <= $auj && (!$dernier || $e['date'] > $dernier['date'])) {
+            $dernier = $e;
+        }
+    }
+    return $dernier;
+}
+
+// ---------- Retirer un membre, et l'entretien de chaque jour ----------
+
+/** Efface la photo et les images partagées d'un membre. */
+function effacer_images_membre(string $id): void
+{
+    if (!preg_match('/^m[a-f0-9]{12}$/', $id)) {
+        return;
+    }
+    if (is_file(photo_profil($id))) {
+        unlink(photo_profil($id));
+    }
+    foreach ([fichier('partages') . '/*/' . $id . '-*.jpg', fichier('partages') . '/*/petit/' . $id . '-*.jpg'] as $motif) {
+        foreach (glob($motif) ?: [] as $f) {
+            unlink($f);
+        }
+    }
+    foreach (glob(fichier('partages') . '/*/infos.json') ?: [] as $f) {
+        $d = lire_json($f);
+        if (isset($d[$id])) {
+            unset($d[$id]);
+            ecrire_json($f, $d);
+        }
+    }
+}
+
+/** Retire un membre de partout : compte, inscriptions, photo, images partagées. */
+function retirer_membre_partout(string $id): void
+{
+    modifier_membres(function (array &$liste) use ($id) {
+        $liste = array_values(array_filter($liste, function ($x) use ($id) {
+            return $x['id'] !== $id;
+        }));
+    });
+    modifier_json('inscriptions.json', function (array &$d) use ($id) {
+        foreach (array_keys($d) as $e) {
+            unset($d[$e][$id]);
+        }
+    });
+    effacer_images_membre($id);
+}
+
+/** Le jour où l'espace d'un membre est retiré s'il ne renouvelle pas : un mois après la fin de son adhésion. '' si rien n'est prévu. */
+function date_retrait(array $m): string
+{
+    $fin = (string) ($m['adhesion']['jusqu_au'] ?? '');
+    if (!date_valide($fin) || est_bureau($m) || ($m['statut'] ?? '') !== 'actif') {
+        return '';
+    }
+    $d = new DateTime($fin);
+    $mois = (clone $d)->modify('first day of next month');
+    $mois->setDate((int) $mois->format('Y'), (int) $mois->format('n'), min((int) $d->format('j'), (int) $mois->format('t')));
+    return $mois->modify('+1 day')->format('Y-m-d');
+}
+
+/** Adhésion finie, pas encore renouvelée : l'espace sera retiré à date_retrait(). */
+function en_sursis(array $m): bool
+{
+    return date_retrait($m) !== '' && (string) $m['adhesion']['jusqu_au'] < agenda_aujourdhui();
+}
+
+/**
+ * Une fois par jour, à la première visite de l'espace : rappelle aux membres dont l'adhésion est finie
+ * qu'il faut la renouveler, et retire l'espace de ceux qui ne l'ont pas renouvelée un mois après.
+ * Le bureau n'est jamais retiré automatiquement.
+ */
+function entretien_quotidien(): void
+{
+    $auj = agenda_aujourdhui();
+    if ((reglages()['entretien'] ?? '') === $auj) {
+        return;
+    }
+    modifier_json('reglages.json', function (array &$r) use ($auj) {
+        $r['entretien'] = $auj;
+    });
+    foreach (membres_actifs() as $m) {
+        $retrait = date_retrait($m);
+        if ($retrait === '') {
+            continue;
+        }
+        $fin = (string) $m['adhesion']['jusqu_au'];
+        if ($auj >= $retrait) {
+            retirer_membre_partout((string) $m['id']);
+            foreach (membres_du_bureau() as $b) {
+                envoyer_mail((string) $b['email'], 'Espace membre retiré : ' . nom_complet($m), 'Bonjour ' . $b['prenom'] . ",\n\nL’espace membre de " . nom_complet($m) . ' (' . $m['email'] . ") vient d’être retiré : son adhésion était finie depuis le " . date_simple($fin) . " et n’a pas été renouvelée dans le mois.\n\nS’il revient, il suffit de l’inviter de nouveau depuis l’espace du bureau.\n\n" . site_url() . '/espace/?p=membres');
+            }
+            continue;
+        }
+        $rappels = $m['rappels'] ?? [];
+        $semaine = (new DateTime($retrait))->modify('-7 days')->format('Y-m-d');
+        $quoi = '';
+        if ($auj >= $semaine && ($rappels['retrait'] ?? '') !== $fin) {
+            $quoi = 'retrait';
+        } elseif ($auj > $fin && ($rappels['fin'] ?? '') !== $fin) {
+            $quoi = 'fin';
+        }
+        if ($quoi === '') {
+            continue;
+        }
+        $texte = 'Bonjour ' . $m['prenom'] . ",\n\n"
+            . ($quoi === 'fin'
+                ? 'Ton adhésion à Apé’RAW est arrivée à son terme le ' . date_simple($fin) . ". Merci de l’avoir soutenue !\n\nPour la renouveler (15 € par an), vois avec le bureau à l’apéro ou réponds à ce mail."
+                : 'Petit rappel : ton adhésion à Apé’RAW est finie depuis le ' . date_simple($fin) . '.')
+            . "\n\nSans renouvellement, ton espace membre sera retiré le " . date_simple($retrait) . ", avec ta photo et tes images. Si tu renouvelles, tout est gardé.\n\nL’apéro, lui, reste gratuit et ouvert à tous.\n\nLe bureau d’Apé’RAW";
+        $bureau = membres_du_bureau();
+        $repondre = $bureau ? (string) $bureau[0]['email'] : '';
+        envoyer_mail((string) $m['email'], $quoi === 'fin' ? 'Ton adhésion à Apé’RAW est arrivée à son terme' : 'Ton espace membre Apé’RAW sera bientôt retiré', $texte, $repondre);
+        modifier_membre((string) $m['id'], function (array &$x) use ($quoi, $fin) {
+            $x['rappels'][$quoi] = $fin;
+            if ($quoi === 'retrait') {
+                $x['rappels']['fin'] = $fin;
+            }
+        });
+    }
+}
+
 // ---------- La mise en page ----------
 
 function bandeau(string $html, bool $erreur = false): string
@@ -781,6 +939,21 @@ th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--tra
 th { font-family: "IBM Plex Mono", monospace; font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: var(--gris); font-weight: 500; white-space: nowrap; }
 td .av { width: 34px; height: 34px; font-size: 13px; vertical-align: middle; margin-right: 8px; }
 .defile { overflow-x: auto; }
+.presences { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.presences .bouton { padding: 8px 14px; }
+.mini { display: grid; gap: 4px; font-family: "IBM Plex Mono", monospace; font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: var(--gris); }
+.mini input { width: 84px; padding: 8px 10px; }
+table.editions td { vertical-align: middle; }
+.barres-pres { display: flex; gap: 10px; align-items: flex-end; margin-top: 18px; overflow-x: auto; padding-bottom: 4px; }
+.barre-pres { display: grid; justify-items: center; gap: 4px; min-width: 38px; }
+.barre-pres i { display: block; width: 26px; background: var(--rouge); }
+.barre-pres .val { font-family: "Anton", Impact, sans-serif; font-size: 16px; }
+.barre-pres .lbl { font-family: "IBM Plex Mono", monospace; font-size: 10px; color: var(--gris); }
+.choix-colonne { display: grid; gap: 10px; }
+.carte-choix { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--trait); background: #fff; cursor: pointer; line-height: 1.45; font-family: "Inter", system-ui, sans-serif; font-size: 15px; letter-spacing: 0; text-transform: none; color: var(--encre); }
+.carte-choix b { font-weight: 600; }
+.carte-choix input { margin-top: 4px; }
+.carte-choix:has(input:checked) { border-color: var(--noir); box-shadow: inset 3px 0 0 var(--rouge); }
 .vignettes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
 .vignette { position: relative; background: var(--noir); aspect-ratio: 3 / 2; overflow: hidden; }
 .vignette img { width: 100%; height: 100%; object-fit: cover; display: block; }

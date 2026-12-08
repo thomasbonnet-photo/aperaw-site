@@ -18,38 +18,7 @@ $methode = (string) ($_SERVER['REQUEST_METHOD'] ?? 'GET');
 $action = (string) ($_POST['action'] ?? '');
 $p = (string) ($_GET['p'] ?? '');
 
-/** Efface la photo et les images partagées d'un membre. */
-function effacer_images_membre(string $id): void
-{
-    if (!preg_match('/^m[a-f0-9]{12}$/', $id)) {
-        return;
-    }
-    if (is_file(photo_profil($id))) {
-        unlink(photo_profil($id));
-    }
-    $motifs = [fichier('partages') . '/*/' . $id . '-*.jpg', fichier('partages') . '/*/petit/' . $id . '-*.jpg'];
-    foreach ($motifs as $motif) {
-        foreach (glob($motif) ?: [] as $f) {
-            unlink($f);
-        }
-    }
-}
-
-/** Retire un membre de partout : compte, inscriptions, photo, images partagées. */
-function retirer_membre_partout(string $id): void
-{
-    modifier_membres(function (array &$liste) use ($id) {
-        $liste = array_values(array_filter($liste, function ($x) use ($id) {
-            return $x['id'] !== $id;
-        }));
-    });
-    modifier_json('inscriptions.json', function (array &$d) use ($id) {
-        foreach (array_keys($d) as $e) {
-            unset($d[$e][$id]);
-        }
-    });
-    effacer_images_membre($id);
-}
+entretien_quotidien();
 
 /** Les fichiers envoyés sous un même nom (name="images[]"), un par un. */
 function fichiers_envoyes(string $cle): array
@@ -393,6 +362,24 @@ if ($methode === 'POST') {
             aller('/espace/?p=partage&ok=image-retiree');
             break;
 
+        case 'partage-infos':
+            $e = apero_du_partage();
+            if (partage_ferme($e)) {
+                aller('/espace/?p=partage&ok=partage-ferme');
+            }
+            $niveau = (string) ($_POST['niveau'] ?? '');
+            $texte = texte_long('texte', 300);
+            if (!isset(NIVEAUX_RETOUR[$niveau])) {
+                aller('/espace/?p=partage&ok=niveau');
+            }
+            $eid = (string) $e['id'];
+            creer_dossier(dossier_partage($eid));
+            modifier_json('partages/' . $eid . '/infos.json', function (array &$d) use ($moi, $niveau, $texte) {
+                $d[$moi['id']] = ['niveau' => $niveau, 'texte' => $texte, 'le' => date('c')];
+            });
+            aller('/espace/?p=partage&ok=infos');
+            break;
+
         case 'inscrire':
         case 'desinscrire':
             $dates = agenda_toutes();
@@ -630,6 +617,29 @@ if ($methode === 'POST') {
                 $r['edition'] = ['date' => $date, 'numero' => $numero];
             });
             aller('/espace/?p=editions&ok=editions');
+            break;
+
+        case 'presences':
+            $dates = agenda_toutes();
+            $i = trouver($dates, $id);
+            if ($i === null || ($dates[$i]['type'] ?? '') !== 'apero' || ($dates[$i]['date'] ?? '') > agenda_aujourdhui()) {
+                aller('/espace/?p=editions&ok=introuvable');
+            }
+            $nombre = function (string $k) {
+                $v = trim((string) ($_POST[$k] ?? ''));
+                return $v === '' ? null : max(0, min(999, (int) $v));
+            };
+            $presents = $nombre('presents');
+            $membres = $nombre('membres');
+            $nouveaux = $nombre('nouveaux');
+            modifier_json('presences.json', function (array &$d) use ($id, $presents, $membres, $nouveaux, $moi) {
+                if ($presents === null && $membres === null && $nouveaux === null) {
+                    unset($d[$id]);
+                    return;
+                }
+                $d[$id] = ['presents' => $presents, 'membres' => $membres, 'nouveaux' => $nouveaux, 'par' => nom_complet($moi), 'le' => date('c')];
+            });
+            aller('/espace/?p=editions&ok=presences#e-' . rawurlencode($id));
             break;
 
         case 'partage-retirer-bureau':

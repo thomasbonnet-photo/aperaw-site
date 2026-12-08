@@ -32,11 +32,17 @@ function page_tableau_bord(): void
     $images = images_partagees((string) $apero['id']);
     $nb_images = array_sum(array_map('count', $images));
     $reunion = prochaine_reunion();
+    $dernier = dernier_apero();
+    $pres = presences();
     $html = titre_page('Bureau', 'Tableau de bord', 'L’essentiel de l’asso, d’un coup d’œil.') . messages_ok();
+    if ($dernier && !isset($pres[$dernier['id']]) && ($dernier['date'] < agenda_aujourdhui() || date('H') >= '22')) {
+        $html .= bandeau('Combien étiez-vous à « ' . h(agenda_typo((string) $dernier['titre'])) . ' » le ' . h(date_courte($dernier['date'])) . ' ? <a href="?p=editions#e-' . rawurlencode((string) $dernier['id']) . '">Noter les présents</a>');
+    }
     $html .= '<div class="chiffres">'
         . '<a class="stat" href="?p=membres"><b>' . count($actifs) . '</b><small>membre' . (count($actifs) > 1 ? 's' : '') . '</small></a>'
         . '<a class="stat" href="?p=recap"><b>' . count($a_jour) . '</b><small>à jour de cotisation, sur ' . count($actifs) . '</small></a>'
         . '<a class="stat' . ($demandes ? ' alerte' : '') . '" href="?p=membres"><b>' . count($demandes) . '</b><small>demande' . (count($demandes) > 1 ? 's' : '') . ' d’adhésion en attente</small></a>'
+        . ($dernier && isset($pres[$dernier['id']]['presents']) ? '<a class="stat" href="?p=editions"><b>' . (int) $pres[$dernier['id']]['presents'] . '</b><small>présents au dernier apéro' . (isset($pres[$dernier['id']]['nouveaux']) ? ', dont ' . (int) $pres[$dernier['id']]['nouveaux'] . ' première' . ((int) $pres[$dernier['id']]['nouveaux'] > 1 ? 's' : '') . ' fois' : '') . '</small></a>' : '')
         . '<a class="stat" href="?p=partages"><b>' . $nb_images . '</b><small>image' . ($nb_images > 1 ? 's' : '') . ' pour l’apéro du ' . h(agenda_date_longue($apero['date'], false)) . ', de ' . count($images) . ' membre' . (count($images) > 1 ? 's' : '') . '</small></a>'
         . '</div>';
     $html .= '<div class="panneau sombre"><p class="surtitre" style="color: var(--rouge)">Prochaine réunion du bureau</p>';
@@ -55,8 +61,19 @@ function page_tableau_bord(): void
         }
         $html .= '<div class="panneau"><h2>Demandes d’adhésion</h2><div>' . $l . '</div></div>';
     }
+    $sursis = array_values(array_filter($actifs, 'en_sursis'));
+    if ($sursis) {
+        usort($sursis, function ($a, $b) {
+            return strcmp(date_retrait($a), date_retrait($b));
+        });
+        $l = '';
+        foreach ($sursis as $m) {
+            $l .= '<div class="ligne-carte"><div class="quoi">' . avatar($m) . '<div><div class="nom">' . h(nom_complet($m)) . '</div><div class="quand">Adhésion finie le ' . h(date_courte((string) $m['adhesion']['jusqu_au'])) . ' · espace retiré le ' . h(date_courte(date_retrait($m))) . '</div></div></div><div class="actions">' . lien_membre($m, 'Noter le renouvellement') . '</div></div>';
+        }
+        $html .= '<div class="panneau"><h2>Adhésions finies · ' . count($sursis) . '</h2><p class="aide">Sans renouvellement, l’espace est retiré tout seul un mois après la fin de l’adhésion (le membre reçoit un mail à la fin, puis une semaine avant).</p><div>' . $l . '</div></div>';
+    }
     $a_regler = array_values(array_filter($actifs, function ($m) {
-        return !cotisation_a_jour($m);
+        return !cotisation_a_jour($m) && !en_sursis($m);
     }));
     if ($a_regler) {
         $l = '';
@@ -159,6 +176,7 @@ function page_membre(array $moi, array $m, array $erreurs = []): void
         $adh = $m['adhesion'] ?? [];
         $html .= '<form method="post" action="/espace/?p=membre&amp;id=' . $id . '" class="champs panneau"><h2>Adhésion et rôle</h2>
 <input type="hidden" name="action" value="membre-maj"><input type="hidden" name="id" value="' . h((string) $m['id']) . '">' . champ_jeton() . '
+' . (en_sursis($m) ? bandeau('Adhésion finie le ' . h(date_simple((string) $adh['jusqu_au'])) . ' : sans renouvellement, son espace sera retiré le ' . h(date_simple(date_retrait($m))) . '. Pour la renouveler, change la date ci-dessous.', true) : (est_bureau($m) ? '<p class="aide">Membre du bureau : son espace n’est jamais retiré automatiquement.</p>' : '<p class="aide">Sans renouvellement, l’espace est retiré tout seul un mois après la fin de l’adhésion.</p>')) . '
 <div class="ligne">' . f_texte('depuis', 'Membre depuis', (string) ($adh['depuis'] ?? ''), 'date') . f_texte('jusqu_au', 'Cotisation payée jusqu’au', (string) ($adh['jusqu_au'] ?? ''), 'date', '', 'Par exemple le 31 décembre de l’année payée.') . '</div>
 ' . f_texte('note', 'Note du bureau (le membre ne la voit pas)', (string) ($adh['note'] ?? ''), 'text', 'maxlength="200" placeholder="Payé en espèces le 13 janvier…"') . '
 ' . f_choix('role', 'Rôle', ['membre' => 'Membre', 'bureau' => 'Bureau (voit et gère tout)'], (string) ($m['role'] ?? 'membre')) . '
@@ -400,27 +418,67 @@ function page_editions(array $erreurs = []): void
     $dates = agenda_toutes();
     $numeros = numeros_editions($dates);
     $ref = reglages()['edition'] ?? [];
+    $pres = presences();
+    $auj = agenda_aujourdhui();
     $aperos = array_values(array_filter($dates, function ($e) {
         return ($e['type'] ?? '') === 'apero' && ($e['date'] ?? '') !== '';
     }));
     usort($aperos, function ($a, $b) {
         return strcmp($b['date'], $a['date']);
     });
+    $champ = function (string $nom, $valeur, string $label) {
+        return '<label class="mini"><span>' . $label . '</span><input type="number" name="' . $nom . '" min="0" max="999" value="' . ($valeur === null ? '' : (int) $valeur) . '" inputmode="numeric"></label>';
+    };
     $lignes = '';
-    $auj = agenda_aujourdhui();
     foreach ($aperos as $e) {
-        $lignes .= '<tr><td class="grand" style="font-size: 26px">' . (isset($numeros[$e['id']]) ? h((string) $numeros[$e['id']]) : '—') . '</td><td>' . h(date_courte($e['date'])) . '</td><td>' . h(agenda_typo((string) $e['titre'])) . '</td><td class="quand">' . ($e['date'] < $auj ? 'Passée' : 'À venir') . '</td></tr>';
+        $p = $pres[$e['id']] ?? [];
+        $passe = $e['date'] <= $auj;
+        $lignes .= '<tr id="e-' . h((string) $e['id']) . '"><td class="grand" style="font-size: 26px">' . (isset($numeros[$e['id']]) ? h((string) $numeros[$e['id']]) : '—') . '</td><td>' . h(date_courte($e['date'])) . '<br><span class="quand">' . h(agenda_typo((string) $e['titre'])) . '</span></td><td>'
+            . ($passe
+                ? '<form method="post" action="/espace/?p=editions" class="presences"><input type="hidden" name="action" value="presences"><input type="hidden" name="id" value="' . h((string) $e['id']) . '">' . champ_jeton()
+                    . $champ('presents', $p['presents'] ?? null, 'Présents') . $champ('membres', $p['membres'] ?? null, 'dont membres') . $champ('nouveaux', $p['nouveaux'] ?? null, 'dont 1<sup>res</sup> fois')
+                    . '<button type="submit" class="bouton">Noter</button></form>'
+                : '<span class="quand">À venir</span>')
+            . '</td></tr>';
     }
-    $html = '<p class="mono"><a href="?p=dates">← Les dates</a></p>' . titre_page('Bureau', 'Les éditions', 'Chaque apéro saisi dans les dates reçoit son numéro tout seul, à partir d’un repère : un apéro dont vous connaissez le numéro. Un apéro retiré (annulé) ne compte pas : les suivants se recalent. Les apéros passés restent ici : c’est la trace de toutes les éditions.')
-        . messages_ok() . erreurs_html($erreurs) . '
+    // Le suivi : moyenne, record, et les derniers apéros en barres.
+    $notes = [];
+    foreach ($aperos as $e) {
+        if (isset($pres[$e['id']]['presents'])) {
+            $notes[] = ['e' => $e, 'n' => (int) $pres[$e['id']]['presents'], 'nouveaux' => $pres[$e['id']]['nouveaux'] ?? null];
+        }
+    }
+    $suivi = '';
+    if ($notes) {
+        $total = array_sum(array_column($notes, 'n'));
+        $record = $notes[0];
+        foreach ($notes as $x) {
+            if ($x['n'] > $record['n']) {
+                $record = $x;
+            }
+        }
+        $max = max(1, $record['n']);
+        $barres = '';
+        foreach (array_reverse(array_slice($notes, 0, 12)) as $x) {
+            $num = $numeros[$x['e']['id']] ?? '';
+            $barres .= '<div class="barre-pres" title="' . h(date_courte($x['e']['date']) . ' : ' . $x['n'] . ' présents') . '"><span class="val">' . $x['n'] . '</span><i style="height: ' . max(4, (int) round($x['n'] / $max * 120)) . 'px"></i><span class="lbl">' . h($num !== '' ? $num . 'e' : substr($x['e']['date'], 5, 5)) . '</span></div>';
+        }
+        $suivi = '<div class="panneau"><h2>Les présents</h2><div class="chiffres">'
+            . '<div class="stat"><b>' . number_format($total / count($notes), 0, ',', ' ') . '</b><small>présents en moyenne, sur ' . count($notes) . ' apéro' . (count($notes) > 1 ? 's' : '') . ' notés</small></div>'
+            . '<div class="stat"><b>' . $record['n'] . '</b><small>le record, le ' . h(date_courte($record['e']['date'])) . '</small></div>'
+            . '<div class="stat"><b>' . $notes[0]['n'] . '</b><small>au dernier noté, le ' . h(date_courte($notes[0]['e']['date'])) . ($notes[0]['nouveaux'] !== null ? ', dont ' . (int) $notes[0]['nouveaux'] . ' première' . ((int) $notes[0]['nouveaux'] > 1 ? 's' : '') . ' fois' : '') . '</small></div>'
+            . '</div>' . (count($notes) > 1 ? '<div class="barres-pres">' . $barres . '</div>' : '') . '</div>';
+    }
+    $html = '<p class="mono"><a href="?p=dates">← Les dates</a></p>' . titre_page('Bureau', 'Les éditions', 'Chaque apéro saisi dans les dates reçoit son numéro tout seul, à partir d’un repère : un apéro dont vous connaissez le numéro. Un apéro retiré (annulé) ne compte pas : les suivants se recalent. Après chaque apéro, notez combien vous étiez : c’est le suivi de l’asso.')
+        . messages_ok() . erreurs_html($erreurs) . $suivi . '
+<div class="panneau"><h2>Toutes les éditions</h2>' . ($lignes !== '' ? '<div class="defile"><table class="editions"><tr><th>N°</th><th>Date</th><th>Combien étiez-vous ?</th></tr>' . $lignes . '</table></div><p class="aide">Seuls les présents comptent ; « dont membres » et « dont premières fois » sont facultatifs. Laisser tout vide et noter efface le chiffre.</p>' : '<p class="aide">Aucun apéro saisi.</p>') . '</div>
 <form method="post" action="/espace/?p=editions" class="champs panneau">
 <h2>Le repère</h2>
 <input type="hidden" name="action" value="editions">' . champ_jeton() . '
 <div class="ligne">' . f_texte('date', 'L’apéro du', (string) ($ref['date'] ?? '2026-12-09'), 'date', 'required') . f_texte('numero', 'est l’édition n°', (string) ($ref['numero'] ?? ''), 'number', 'min="1" max="999" required') . '</div>
 <p class="note">Même si cet apéro n’est pas dans les dates, ceux d’après se comptent à partir de lui.</p>
-<div class="boutons"><button type="submit" class="bouton plein">Régler le compteur</button></div>
-</form>
-<div class="panneau"><h2>Toutes les éditions saisies</h2>' . ($lignes !== '' ? '<div class="defile"><table><tr><th>N°</th><th>Date</th><th>Titre</th><th></th></tr>' . $lignes . '</table></div>' : '<p class="aide">Aucun apéro saisi.</p>') . '</div>';
+<div class="boutons"><button type="submit" class="bouton">Régler le compteur</button></div>
+</form>';
     page('Les éditions', $html, 'dates');
 }
 
@@ -456,14 +514,17 @@ function page_partages(): void
     $html = titre_page('Bureau', 'Images de l’apéro', 'Les images déposées par les membres, prêtes pour l’écran. Le partage ferme à midi le jour de l’apéro ; les images sont effacées un mois après.') . messages_ok();
     foreach (aperos_avec_images() as $eid => $e) {
         $par = images_partagees((string) $eid);
+        $infos = infos_partage((string) $eid);
         $total = array_sum(array_map('count', $par));
         $num = numero_edition($e);
         $html .= '<div class="panneau"><p class="surtitre">' . h(trim(date_courte($e['date']) . ($num !== '' ? ' · ' . $num : ''))) . '</p><h2>' . h(agenda_typo((string) $e['titre'])) . ' · ' . $total . ' image' . ($total > 1 ? 's' : '') . '</h2>';
         if ($total) {
-            $html .= '<p class="boutons"><a class="bouton plein" href="?p=ecran&amp;id=' . rawurlencode((string) $eid) . '" target="_blank" rel="noopener">Lancer le diaporama</a><a class="bouton" href="?p=zip&amp;id=' . rawurlencode((string) $eid) . '">Tout télécharger (.zip)</a></p>';
+            $html .= '<p class="aide">Dans l’ordre de passage : le premier qui a déposé passe le premier.</p><p class="boutons"><a class="bouton plein" href="?p=ecran&amp;id=' . rawurlencode((string) $eid) . '" target="_blank" rel="noopener">Lancer le diaporama</a><a class="bouton" href="?p=zip&amp;id=' . rawurlencode((string) $eid) . '">Tout télécharger (.zip)</a></p>';
             foreach ($par as $mid => $noms) {
                 $m = membre((string) $mid);
-                $html .= '<div class="ligne-carte"><div class="quoi">' . ($m ? avatar($m) . '<div class="nom">' . h(nom_complet($m)) . '</div>' : '<div class="nom">Ancien membre</div>') . '</div><div class="quand">' . count($noms) . ' image' . (count($noms) > 1 ? 's' : '') . '</div></div><div class="vignettes">';
+                $html .= '<div class="ligne-carte"><div class="quoi">' . ($m ? avatar($m) . '<div class="nom">' . h(nom_complet($m)) . '</div>' : '<div class="nom">Ancien membre</div>') . '</div><div class="quand">' . count($noms) . ' image' . (count($noms) > 1 ? 's' : '') . '</div></div>'
+                    . '<p>' . niveau_html($infos[$mid] ?? null) . '</p>' . (($infos[$mid]['texte'] ?? '') !== '' ? '<p class="aide">' . nl2br(h((string) $infos[$mid]['texte'])) . '</p>' : '')
+                    . '<div class="vignettes">';
                 foreach ($noms as $nom) {
                     $html .= '<div class="vignette"><img src="?p=image&amp;quoi=partage&amp;e=' . rawurlencode((string) $eid) . '&amp;f=' . rawurlencode($nom) . '&amp;petit=1" alt="" loading="lazy"><form method="post" action="/espace/?p=partages"><input type="hidden" name="action" value="partage-retirer-bureau"><input type="hidden" name="e" value="' . h((string) $eid) . '"><input type="hidden" name="f" value="' . h($nom) . '">' . champ_jeton() . '<button type="submit">Retirer</button></form></div>';
                 }
@@ -489,8 +550,13 @@ function page_ecran(string $eid): void
         aller('/espace/?p=partages&ok=introuvable');
     }
     $diapos = [];
+    $infos = infos_partage($eid);
     foreach (images_partagees($eid) as $mid => $noms) {
         $m = membre((string) $mid);
+        $niv = (string) ($infos[$mid]['niveau'] ?? '');
+        $diapos[] = ['carte' => true, 'qui' => $m ? nom_complet($m) : '', 'n' => count($noms) . ' image' . (count($noms) > 1 ? 's' : ''),
+            'niveau' => isset(NIVEAUX_RETOUR[$niv]) ? 'Niveau ' . $niv . ' · « ' . NIVEAUX_RETOUR[$niv][0] . ' »' : '',
+            'detail' => isset(NIVEAUX_RETOUR[$niv]) ? NIVEAUX_RETOUR[$niv][1] : '', 'texte' => (string) ($infos[$mid]['texte'] ?? '')];
         foreach ($noms as $i => $nom) {
             $diapos[] = ['src' => '?p=image&quoi=partage&e=' . rawurlencode($eid) . '&f=' . rawurlencode($nom), 'qui' => $m ? nom_complet($m) : '', 'n' => ($i + 1) . '/' . count($noms)];
         }
@@ -505,20 +571,39 @@ html, body { height: 100%; } body { background: #000; color: #EFECE6; overflow: 
 #legende span { font-family: "IBM Plex Mono", monospace; font-size: 14px; letter-spacing: 2px; }
 #aide { position: fixed; right: 20px; bottom: 22px; font-family: "IBM Plex Mono", monospace; font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color: #8C867E; }
 #vide { font-family: "Anton", Impact, sans-serif; font-size: 40px; text-transform: uppercase; }
+#carte { position: fixed; inset: 0; display: none; flex-direction: column; justify-content: center; padding: 0 10vw; gap: 2.2vh; background: #141312; }
+#carte .ctit { font-family: "Anton", Impact, sans-serif; font-size: 9vw; line-height: .95; text-transform: uppercase; }
+#carte .cniv { font-family: "IBM Plex Mono", monospace; font-size: 2vw; letter-spacing: .15em; text-transform: uppercase; color: #E5484D; }
+#carte .cdet { font-size: 2vw; color: #A39E96; }
+#carte .ctxt { font-size: 2.6vw; max-width: 60ch; line-height: 1.35; }
+#carte .cn { font-family: "IBM Plex Mono", monospace; font-size: 1.4vw; letter-spacing: .2em; text-transform: uppercase; color: #8C867E; }
 </style></head><body>
 <div id="scene">' . ($diapos ? '<img id="img" alt="">' : '<p id="vide">Aucune image</p>') . '</div>
+<div id="carte"><p class="cn" id="cn"></p><p class="ctit" id="ctit"></p><p class="cniv" id="cniv"></p><p class="cdet" id="cdet"></p><p class="ctxt" id="ctxt"></p></div>
 <div id="legende"><b id="qui"></b><span id="n"></span></div>
 <div id="aide">← → pour naviguer · F plein écran · <span id="pos"></span></div>
 <script>
 (function () {
   var d = ' . json_encode($diapos, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . ', i = 0, img = document.getElementById("img");
   if (!d.length) return;
+  var carte = document.getElementById("carte"), legende = document.getElementById("legende");
   function montre() {
-    img.src = d[i].src;
-    document.getElementById("qui").textContent = d[i].qui;
-    document.getElementById("n").textContent = d[i].n;
+    var x = d[i];
     document.getElementById("pos").textContent = (i + 1) + " / " + d.length;
-    if (d[i + 1]) { var p = new Image(); p.src = d[i + 1].src; }
+    if (x.carte) {
+      carte.style.display = "flex"; legende.style.display = "none";
+      document.getElementById("cn").textContent = x.n;
+      document.getElementById("ctit").textContent = x.qui;
+      document.getElementById("cniv").textContent = x.niveau;
+      document.getElementById("cdet").textContent = x.detail;
+      document.getElementById("ctxt").textContent = x.texte;
+    } else {
+      carte.style.display = "none"; legende.style.display = "flex";
+      img.src = x.src;
+      document.getElementById("qui").textContent = x.qui;
+      document.getElementById("n").textContent = x.n;
+    }
+    for (var k = i + 1; k < Math.min(d.length, i + 3); k++) { if (d[k].src) { var p = new Image(); p.src = d[k].src; } }
   }
   function va(k) { i = (i + k + d.length) % d.length; montre(); }
   document.addEventListener("keydown", function (e) {
@@ -526,7 +611,7 @@ html, body { height: 100%; } body { background: #000; color: #EFECE6; overflow: 
     else if (e.key === "ArrowLeft" || e.key === "PageUp") va(-1);
     else if (e.key === "f" || e.key === "F") { if (!document.fullscreenElement) document.documentElement.requestFullscreen(); else document.exitFullscreen(); }
   });
-  document.getElementById("scene").addEventListener("click", function (e) { va(e.clientX < window.innerWidth / 3 ? -1 : 1); });
+  document.addEventListener("click", function (e) { va(e.clientX < window.innerWidth / 3 ? -1 : 1); });
   montre();
 })();
 </script></body></html>';
@@ -543,6 +628,18 @@ function envoyer_zip(string $eid): void
     $tmp = fichier('tmp/zip-' . bin2hex(random_bytes(6)) . '.zip');
     $zip = new ZipArchive();
     $zip->open($tmp, ZipArchive::CREATE);
+    $infos = infos_partage($eid);
+    $ordre = "Ordre de passage\n\n";
+    $k = 1;
+    foreach ($par as $mid => $noms) {
+        $m = membre((string) $mid);
+        $niv = (string) ($infos[$mid]['niveau'] ?? '');
+        $ordre .= sprintf('%02d', $k) . ' · ' . ($m ? nom_complet($m) : 'membre') . ' · ' . count($noms) . " image(s)\n"
+            . '   ' . (isset(NIVEAUX_RETOUR[$niv]) ? 'Niveau ' . $niv . ' : « ' . NIVEAUX_RETOUR[$niv][0] . ' » ' . NIVEAUX_RETOUR[$niv][1] : 'Niveau pas choisi') . "\n"
+            . (($infos[$mid]['texte'] ?? '') !== '' ? '   « ' . str_replace("\n", ' ', (string) $infos[$mid]['texte']) . " »\n" : '') . "\n";
+        $k++;
+    }
+    $zip->addFromString('00 Ordre de passage.txt', $ordre);
     $k = 1;
     foreach ($par as $mid => $noms) {
         $m = membre((string) $mid);

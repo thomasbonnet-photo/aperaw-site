@@ -1,6 +1,19 @@
 {
-  "modifie": "2026-12-08T12:15:00+01:00",
+  "modifie": "2026-12-08T15:00:00+01:00",
   "dates": [
+    {
+      "id": "apero-2026-12",
+      "type": "apero",
+      "date": "2026-12-09",
+      "quand": "",
+      "heure": "19:30",
+      "heure_fin": "",
+      "lieu": "WeForge",
+      "precision": "",
+      "titre": "La RAW’clette",
+      "texte": "Le dernier apéro de l’année, autour d’une raclette. Sur inscription, par le lien partagé dans le groupe WhatsApp. Et ce soir-là, on crée l’asso.",
+      "bouton": "aucun"
+    },
     {
       "id": "apero-2027-01",
       "type": "apero",
