@@ -12,7 +12,7 @@ from PIL import Image
 SITE = 'https://aperawangers.fr'
 WHATSAPP = 'https://chat.whatsapp.com/GCpqntLWd5C5Kh5hYCU9Ll'  # lien d'invitation du groupe
 INSTAGRAM = 'https://www.instagram.com/aperawangers/'
-EMAIL = 'aperawangers@gmail.com'
+EMAIL = 'contact@aperawangers.fr'
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCE = os.path.join(RACINE, 'source')

@@ -8,7 +8,7 @@ Le site de l’association Apé’RAW – Brasseur de rencontres, l’apéro des
 - `source/pages/` : le texte de chaque page. **C’est ici qu’on modifie.**
 - `source/build.py` : fabrique `site/` à partir des pages (menu, pied de page, photos, polices).
 - `source/photos-originales/` : les photos d’origine. Le script en fait des versions légères (`.webp`).
-- `source/envoi.php` : les formulaires (rejoindre, contact, lettre du mois). Chaque envoi part par mail à aperawangers@gmail.com ; rien n’est gardé sur le serveur.
+- `source/envoi.php` : les formulaires (rejoindre, contact, lettre du mois). Chaque envoi part par mail à aperawangers@gmail.com (l’adresse affichée, contact@aperawangers.fr, y est redirigée) ; rien n’est gardé sur le serveur.
 
 ## Modifier le site
 
