@@ -33,7 +33,7 @@
 <a class="lien" href="/agenda" aria-current="page">Agenda</a>
 <a class="lien" href="/galerie">Galerie</a>
 <a class="lien" href="/adherer">Adhérer</a>
-<a href="/rejoindre" class="bouton-rejoindre">Rejoindre</a>
+<span class="menu-boutons"><a href="/espace/" class="bouton-espace">Espace membre</a><a href="/rejoindre" class="bouton-rejoindre">Rejoindre</a></span>
 </div>
 </nav>
 </header>
