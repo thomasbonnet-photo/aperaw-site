@@ -200,6 +200,8 @@ def photos():
     dest = os.path.join(SORTIE, 'photos')
     os.makedirs(dest, exist_ok=True)
     origine = os.path.join(SOURCE, 'photos-originales')
+    if not os.path.isdir(origine):  # pas d'originaux : on garde les photos déjà prêtes dans site/photos
+        return
     for f in sorted(os.listdir(origine)):
         if not f.lower().endswith(('.jpg', '.jpeg', '.png')):
             continue
@@ -272,7 +274,8 @@ RewriteRule ^(.+)$ $1.html [L]
 def main():
     os.makedirs(SORTIE, exist_ok=True)
     photos()
-    shutil.copytree(os.path.join(SOURCE, 'polices'), os.path.join(SORTIE, 'polices'), dirs_exist_ok=True)
+    if os.path.isdir(os.path.join(SOURCE, 'polices')):
+        shutil.copytree(os.path.join(SOURCE, 'polices'), os.path.join(SORTIE, 'polices'), dirs_exist_ok=True)
     for f in ('site.css', 'site.js'):
         shutil.copy(os.path.join(SOURCE, f), SORTIE)
     open(os.path.join(SORTIE, 'favicon.svg'), 'w').write(FAVICON)
