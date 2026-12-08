@@ -9,7 +9,7 @@ import json, os, re, shutil, sys
 from PIL import Image
 
 # ------------------------------------------------------------------ réglages
-SITE = 'https://aperaw.fr'
+SITE = 'https://aperawangers.fr'
 WHATSAPP = ''          # le lien d'invitation du groupe WhatsApp, quand on l'a
 INSTAGRAM = 'https://www.instagram.com/aperawangers/'
 EMAIL = 'aperawangers@gmail.com'
@@ -236,7 +236,7 @@ RewriteEngine On
 # Toujours en https, sans www (à activer quand le certificat SSL est en place)
 # RewriteCond %{HTTPS} off [OR]
 # RewriteCond %{HTTP_HOST} ^www\\. [NC]
-# RewriteRule ^ https://aperaw.fr%{REQUEST_URI} [L,R=301]
+# RewriteRule ^ https://aperawangers.fr%{REQUEST_URI} [L,R=301]
 
 # Les fichiers de fabrication ne sont jamais servis
 RewriteRule ^(\\.git|source|apercu|README)(/|$) - [R=404,L]

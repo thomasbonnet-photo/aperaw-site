@@ -5,7 +5,7 @@ declare(strict_types=1);
 date_default_timezone_set('Europe/Paris');
 
 const DESTINATAIRE = 'aperawangers@gmail.com';
-const EXPEDITEUR   = 'site@aperaw.fr';
+const EXPEDITEUR   = 'site@aperawangers.fr';
 
 function retour(string $page): void {
     header('Location: /' . $page, true, 303);
@@ -89,7 +89,7 @@ switch ($type) {
 }
 
 $lignes[] = '';
-$lignes[] = '— Envoyé depuis aperaw.fr le ' . date('d/m/Y à H:i');
+$lignes[] = '— Envoyé depuis aperawangers.fr le ' . date('d/m/Y à H:i');
 
 $entetes = [
     'From: Site Apé’RAW <' . EXPEDITEUR . '>',

@@ -1,4 +1,4 @@
-# Le site d’Apé’RAW · aperaw.fr
+# Le site d’Apé’RAW · aperawangers.fr
 
 Le site de l’association Apé’RAW – Brasseur de rencontres, l’apéro des passionnés d’image à Angers.
 
@@ -21,7 +21,7 @@ Pour regarder sans serveur : `python3 source/build.py --apercu`, puis ouvrir `ap
 ## Mise en ligne chez o2switch
 
 - Le dépôt est cloné dans le cPanel (« Git Version Control »).
-- Le domaine aperaw.fr pointe sur le dossier `site/` du dépôt.
+- Le domaine aperawangers.fr pointe sur le dossier `site/` du dépôt.
 - Pour publier une nouvelle version : « Update from Remote » dans le cPanel, ou automatiquement par une tâche cron (`git pull`).
 - Quand le certificat SSL est en place, activer la redirection https dans `source/build.py` (bloc HTACCESS) et relancer la fabrication.
 
