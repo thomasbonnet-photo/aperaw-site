@@ -16,7 +16,7 @@ RewriteRule ^ https://aperawangers.fr%{REQUEST_URI} [L,R=301]
 
 # Les fichiers de fabrication ne sont jamais servis
 RewriteRule ^(\.git|source|apercu|README)(/|$) - [R=404,L]
-RewriteRule ^(_|dates-depart\.json) - [R=404,L]
+RewriteRule (^|/)(_[^/]*|dates-depart\.json)$ - [R=404,L]
 
 # /agenda.html -> /agenda
 RewriteCond %{THE_REQUEST} \s/([^.?\s]+)\.html[\s?]

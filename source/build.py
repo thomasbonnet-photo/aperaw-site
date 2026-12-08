@@ -102,6 +102,7 @@ def pied():
 <a href="{lien('adherer')}">Adhérer</a>
 <a href="{lien('rejoindre')}">Rejoindre le WhatsApp</a>
 <a href="{lien('contact')}">Contact et FAQ</a>
+<a href="{racine('espace/')}">Espace membre</a>
 </nav>
 <div class="col large" style="gap: 12px">
 <p class="titre" style="margin: 0">La lettre du mois</p>
@@ -139,6 +140,7 @@ def page_html(nom, titre, description, actif, indexee):
             bloc = '<p>Le bureau t’envoie le lien du groupe WhatsApp très vite, par le moyen que tu as indiqué. Un admin valide ensuite ton entrée.</p>'
         corps = corps.replace('{{whatsapp}}', bloc)
     corps = re.sub(r'\{\{lien:([\w-]+)\}\}', lambda m: lien(m.group(1)), corps)
+    corps = corps.replace('{{espace}}', racine('espace/'))
     corps = re.sub(r'\{\{envoi:(\w+)\}\}', lambda m: envoi(m.group(1)), corps)
     if APERCU:
         corps = corps.replace('method="post"', 'method="get"')
@@ -235,7 +237,7 @@ RewriteRule ^ https://aperawangers.fr%{REQUEST_URI} [L,R=301]
 
 # Les fichiers de fabrication ne sont jamais servis
 RewriteRule ^(\\.git|source|apercu|README)(/|$) - [R=404,L]
-RewriteRule ^(_|dates-depart\\.json) - [R=404,L]
+RewriteRule (^|/)(_[^/]*|dates-depart\\.json)$ - [R=404,L]
 
 # /agenda.html -> /agenda
 RewriteCond %{THE_REQUEST} \\s/([^.?\\s]+)\\.html[\\s?]
@@ -302,8 +304,7 @@ def main():
             os.remove(os.path.join(SORTIE, f))
     if not APERCU:
         shutil.copy(os.path.join(SOURCE, 'envoi.php'), SORTIE)
-        os.makedirs(os.path.join(SORTIE, 'espace'), exist_ok=True)
-        shutil.copy(os.path.join(SOURCE, 'espace', 'index.php'), os.path.join(SORTIE, 'espace'))
+        shutil.copytree(os.path.join(SOURCE, 'espace'), os.path.join(SORTIE, 'espace'), dirs_exist_ok=True)
         for ancien in ('index.html', 'agenda.html'):  # remplacés par les pages PHP
             if os.path.exists(os.path.join(SORTIE, ancien)):
                 os.remove(os.path.join(SORTIE, ancien))
