@@ -28,4 +28,6 @@ Pour regarder sans serveur : `python3 source/build.py --apercu`, puis ouvrir `ap
 ## À compléter
 
 - Les crédits des photographes (galerie).
+- Le numéro RNA dans les mentions légales, dès réception du récépissé.
+- La fiche Google (Google Business Profile) d’Apé’RAW, une fois l’asso montée, pour le référencement.
 - Le lien HelloAsso, une fois l’association déclarée (page Adhérer).
