@@ -41,11 +41,8 @@ sup { font-size: 0.6em; line-height: 0; }
 .menu-liens a.lien[aria-current="page"] { color: #EFECE6; border-bottom-color: #E5484D; }
 .bouton-rejoindre { display: inline-flex; align-items: center; min-height: 44px; padding: 10px 20px; background: #E5484D; color: #141312; font-family: 'Anton', Impact, sans-serif; font-size: 18px; letter-spacing: 1px; text-transform: uppercase; text-decoration: none; }
 .bouton-rejoindre:hover { background: #EFECE6; color: #141312; }
-.menu-boutons { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.bouton-espace { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 16px; border: 2px solid #4A4642; color: #EFECE6; font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 500; letter-spacing: 2px; text-transform: uppercase; text-decoration: none; }
-.bouton-espace:hover { border-color: #EFECE6; }
 .menu-bouton { display: none; min-height: 44px; padding: 8px 14px; background: transparent; color: #EFECE6; border: 2px solid #4A4642; font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 500; letter-spacing: 2px; text-transform: uppercase; cursor: pointer; }
-@media (max-width: 1160px) {
+@media (max-width: 900px) {
   .menu nav { padding: 12px 20px; }
   .menu-bouton { display: inline-flex; align-items: center; }
   .js .menu-liens { display: none; width: 100%; flex-direction: column; align-items: flex-start; padding: 8px 0 16px; }

@@ -74,7 +74,7 @@ def menu(actif):
 <button type="button" class="menu-bouton" aria-expanded="false" aria-controls="menu-liens">Menu</button>
 <div class="menu-liens" id="menu-liens">
 {liens}
-<span class="menu-boutons"><a href="{racine('espace/')}" class="bouton-espace">Espace membre</a><a href="{lien('rejoindre')}" class="bouton-rejoindre">Rejoindre</a></span>
+<a href="{lien('rejoindre')}" class="bouton-rejoindre">Rejoindre</a>
 </div>
 </nav>
 </header>'''
