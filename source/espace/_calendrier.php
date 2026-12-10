@@ -52,7 +52,7 @@ const CALENDRIER_ASSO = [
         'detail' => 'Au moins quinze jours avant (article 10), par mail ou sur le groupe, avec l’ordre du jour. Chaque membre peut porter un pouvoir.'],
     ['id' => 'comptes', 'an' => '11-30', 'depuis' => '2027-11-01', 'qui' => 'tresorier', 'titre' => 'Boucler les comptes de l’année',
         'detail' => 'Si l’exercice va du 1er décembre au 30 novembre : les recettes et les dépenses, les justificatifs rangés, le solde en banque et sur HelloAsso. Un tableau simple suffit ; il est présenté et voté à l’AG.'],
-    ['id' => 'rapport', 'an' => '12-01', 'depuis' => '2027-11-01', 'qui' => 'president', 'titre' => 'Écrire le rapport moral et d’activité',
+    ['id' => 'rapport', 'an' => [12, 1, 1], 'depuis' => '2027-11-01', 'qui' => 'president', 'titre' => 'Écrire le rapport moral et d’activité',
         'detail' => 'Une page : les apéros (éditions, présents, premières fois, déjà comptés dans Les éditions), les petits formats et workshops, les partenaires, les projets de l’année suivante.'],
     ['id' => 'ag', 'an' => [12, 2, 3], 'depuis' => '2027-11-01', 'qui' => 'bureau', 'titre' => 'Assemblée générale ordinaire, à l’apéro',
         'detail' => 'Quorum : un quart des membres présents ou représentés (article 21). On vote les comptes et la cotisation ; le bureau dit qui le compose l’année suivante (article 12). Le ou la secrétaire rédige le PV.'],
