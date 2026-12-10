@@ -103,6 +103,8 @@ function messages_ok(): string
         'image-retiree' => 'L’image est retirée.',
         'infos' => 'C’est noté pour ton passage.',
         'relance' => 'Le rappel de cotisation est parti.',
+        'calendrier-fait' => 'C’est coché, merci !',
+        'calendrier-rouvert' => 'C’est décoché : l’échéance revient dans la liste.',
         'relance-deja' => 'Ce membre a déjà été relancé aujourd’hui.',
         'cotisation' => 'Les réglages des cotisations sont enregistrés.',
         'niveau' => 'Choisis ton niveau de retour.',

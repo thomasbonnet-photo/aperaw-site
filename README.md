@@ -36,6 +36,7 @@ Pour regarder sans serveur : `python3 source/build.py --apercu`, puis ouvrir `ap
 - Plus aucun compte du bureau (cas extrême) : créer `premiere-fois.txt` dans `aperaw-donnees` avec une longue clé, puis ouvrir https://aperawangers.fr/espace/?cle=LA-CLE. Un mot de passe oublié, lui, se refait avec « Mot de passe oublié ».
 - Tester en local : `APERAW_DONNEES=/tmp/donnees APERAW_JOURNAL_MAILS=/tmp/mails.txt APERAW_SITE=http://127.0.0.1:8899 php -S 127.0.0.1:8899 -t site` après `python3 source/build.py`.
 - Après connexion, on revient à la page demandée ; sinon le bureau arrive sur son tableau de bord. Sur téléphone, l'accueil du bureau a aussi les boutons « Tableau de bord » et « Images de l'apéro » (le menu y est replié).
+- Le calendrier de l'asso (bureau › Calendrier de l'asso, et un résumé sur le tableau de bord) : la création, chaque mois (trésorerie, contrôle du site), chaque année (AG à l'apéro de décembre, comptes, convocation, déclarations), et ce qui ne vient que si besoin (subvention, buvette, statuts…). Chaque échéance se coche « Fait » (`aperaw-donnees/calendrier.json`) ; le menu compte celles en retard. La liste se modifie dans `source/espace/_calendrier.php`. Les mêmes rendez-vous sont dans l'agenda Google de Thomas.
 - Les images (partage, photo de profil) sont réduites par le navigateur avant l'envoi, une à la fois, avec l'avancement affiché et un message clair si la connexion coupe. Sans navigateur récent, le serveur les réduit lui-même.
 
 ## Maintenance

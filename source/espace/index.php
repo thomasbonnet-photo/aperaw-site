@@ -7,6 +7,7 @@ declare(strict_types=1);
 require __DIR__ . '/_base.php';
 require __DIR__ . '/_membre.php';
 require __DIR__ . '/_bureau.php';
+require __DIR__ . '/_calendrier.php';
 
 header('X-Robots-Tag: noindex, nofollow');
 header('Cache-Control: no-store');
@@ -629,6 +630,29 @@ if ($methode === 'POST') {
             aller('/espace/?p=editions&ok=editions');
             break;
 
+        case 'calendrier-fait':
+            $cle = champ('cle', 80);
+            $url = (string) ($_POST['retour'] ?? '') === 'calendrier' ? '/espace/?p=calendrier' : '/espace/?p=bureau';
+            $connue = false;
+            if (preg_match('/^[a-z-]{1,40}@(\d{4}-\d{2}-\d{2})$/', $cle, $x)) {
+                foreach (calendrier_occurrences($x[1], $x[1]) as $o) {
+                    $connue = $connue || $o['cle'] === $cle;
+                }
+            }
+            if (!$connue) {
+                aller($url . '&ok=introuvable');
+            }
+            $fait = modifier_json('calendrier.json', function (array &$d) use ($cle, $moi) {
+                if (isset($d[$cle])) {
+                    unset($d[$cle]);
+                    return false;
+                }
+                $d[$cle] = ['par' => $moi['id'], 'le' => date('c')];
+                return true;
+            });
+            aller($url . '&ok=' . ($fait ? 'calendrier-fait' : 'calendrier-rouvert') . ($url === '/espace/?p=bureau' ? '#calendrier' : ''));
+            break;
+
         case 'relancer':
             $m = membre($id);
             $retour = (string) ($_POST['retour'] ?? '');
@@ -932,6 +956,9 @@ if ($bureau) {
             break;
         case 'documents':
             page_documents();
+            break;
+        case 'calendrier':
+            page_calendrier();
             break;
         case 'document':
         case 'retirer-document':

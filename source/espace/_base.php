@@ -1210,6 +1210,8 @@ h1 { font-family: "Anton", Impact, sans-serif; font-weight: 400; font-size: clam
 .grand { font-family: "Anton", Impact, sans-serif; font-weight: 400; font-size: 40px; line-height: 1; text-transform: uppercase; }
 .ligne-carte { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; padding: 14px 0; border-bottom: 1px solid var(--trait); }
 .ligne-carte:last-child { border-bottom: 0; }
+.ligne-carte.fait .nom { text-decoration: line-through; opacity: .6; }
+.en-retard { color: var(--rouge-fonce); }
 .ligne-carte .quoi { flex: 1 1 300px; min-width: 0; display: flex; gap: 12px; align-items: center; }
 .quand { font-family: "IBM Plex Mono", monospace; font-size: 13px; font-weight: 500; letter-spacing: 1px; color: var(--gris); }
 .nom { font-weight: 600; font-size: 17px; }
@@ -1333,6 +1335,7 @@ function page(string $titre, string $contenu, string $actif = ''): void
     if (est_bureau($m)) {
         $groupes['Bureau'] = [
             'bureau' => ['?p=bureau', 'Tableau de bord', 0],
+            'calendrier' => ['?p=calendrier', 'Calendrier de l’asso', function_exists('calendrier_en_retard') ? calendrier_en_retard() : 0],
             'membres' => ['?p=membres', 'Membres', count(demandes_en_attente())],
             'dates' => ['?p=dates', 'Dates et éditions', 0],
             'partages' => ['?p=partages', 'Images de l’apéro', 0],

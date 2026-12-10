@@ -59,6 +59,22 @@ function verif(cond, quoi) { console.log((cond ? '  ✓ ' : '  ✗ ') + quoi); c
   await Promise.all([page.waitForNavigation(), page.click('button[type=submit]')]);
   verif(page.url().includes('p=partages'), 'après reconnexion, retour sur la page demandée (' + page.url().replace(BASE, '') + ')');
 
+  console.log('== Calendrier de l’asso (on fait comme si on était le 5 janvier 2027)');
+  await page.goto(`${BASE}/espace/?p=bureau`);
+  const panneau = page.locator('#calendrier');
+  verif(await panneau.count() === 1 && (await panneau.textContent()).includes('Calendrier de l’asso'), 'le tableau de bord montre le calendrier de l’asso');
+  const retard = await panneau.locator('.quand.en-retard').count();
+  verif(retard === 3, `les échéances passées sont en retard : ${retard} (déclaration, récépissé, contrôle du site)`);
+  verif((await page.locator('nav .pastille').allTextContents()).includes('3'), 'le menu affiche 3 en retard à côté de « Calendrier de l’asso »');
+  await Promise.all([page.waitForNavigation(), panneau.locator('button', { hasText: 'Fait' }).first().click()]);
+  verif(page.url().includes('ok=calendrier-fait') && await page.locator('#calendrier .ligne-carte.fait').count() === 0 && await page.locator('#calendrier .quand.en-retard').count() === 2, 'cocher « Fait » retire l’échéance des retards');
+  await page.goto(`${BASE}/espace/?p=calendrier`);
+  const texte = await page.textContent('main');
+  verif(texte.includes('Seulement si besoin') && texte.includes('Décembre 2027') && texte.includes('Assemblée générale ordinaire') && texte.includes('Déjà fait · 1'), 'la page du calendrier : mois par mois, l’AG en décembre 2027, « si besoin », « déjà fait »');
+  await page.click('details.panneau summary');
+  await Promise.all([page.waitForNavigation(), page.locator('details button', { hasText: 'Pas fait' }).first().click()]);
+  verif(page.url().includes('ok=calendrier-rouvert'), 'on peut décocher');
+
   console.log('== Partage : 3 photos lourdes (12, 24 et 45 Mpx) envoyées depuis le téléphone');
   await page.goto(`${BASE}/espace/?p=partage`);
   await page.check('input[name=niveau][value="1"]').catch(() => {});

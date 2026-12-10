@@ -80,6 +80,7 @@ function page_tableau_bord(): void
         $html .= '<p class="aide">Aucune réunion posée. Dès que tu en poses une, le bureau reçoit une alerte par mail.</p><p><a class="bouton" href="?p=reunions">Poser la prochaine réunion</a></p>';
     }
     $html .= '</div>';
+    $html .= '<div id="calendrier">' . panneau_calendrier() . '</div>';
     if ($demandes) {
         $l = '';
         foreach ($demandes as $m) {
