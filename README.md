@@ -35,6 +35,18 @@ Pour regarder sans serveur : `python3 source/build.py --apercu`, puis ouvrir `ap
 - Le code : `source/_agenda.php` (dates), `source/espace/` : `_base.php` (données, connexion, images, mise en page), `_membre.php` (pages des membres), `_bureau.php` (pages du bureau), `index.php` (aiguillage et actions).
 - Plus aucun compte du bureau (cas extrême) : créer `premiere-fois.txt` dans `aperaw-donnees` avec une longue clé, puis ouvrir https://aperawangers.fr/espace/?cle=LA-CLE. Un mot de passe oublié, lui, se refait avec « Mot de passe oublié ».
 - Tester en local : `APERAW_DONNEES=/tmp/donnees APERAW_JOURNAL_MAILS=/tmp/mails.txt APERAW_SITE=http://127.0.0.1:8899 php -S 127.0.0.1:8899 -t site` après `python3 source/build.py`.
+- Après connexion, on revient à la page demandée ; sinon le bureau arrive sur son tableau de bord. Sur téléphone, l'accueil du bureau a aussi les boutons « Tableau de bord » et « Images de l'apéro » (le menu y est replié).
+- Les images (partage, photo de profil) sont réduites par le navigateur avant l'envoi, une à la fois, avec l'avancement affiché et un message clair si la connexion coupe. Sans navigateur récent, le serveur les réduit lui-même.
+
+## Maintenance
+
+- **Avant chaque mise en ligne** : `python3 source/build.py`, puis `node outils/essai-espace.js` (il faut Playwright). L'essai joue l'espace membre sur un téléphone simulé : connexion, partage de photos de 12 à 45 Mpx, photo de profil, envoi trop lourd, page qui plante. Tout doit être vert.
+- **La surveillance** (`.github/workflows/surveillance.yml`, `outils/surveiller.sh`) : toutes les 15 minutes, GitHub ouvre l'accueil, l'agenda, la galerie, l'espace membre, une photo et la page de santé, et vérifie la redirection https et le certificat. Si quelque chose ne va pas, la vérification passe au rouge et GitHub envoie un mail. À la main : onglet Actions › Surveillance du site › Run workflow. Sur un dépôt public, GitHub met en pause les tâches planifiées après 60 jours sans changement : il suffit alors de la réactiver dans l'onglet Actions.
+- **La page de santé** : https://aperawangers.fr/sante répond `ok`, ou le nom de ce qui coince (`donnees`, `fichiers`, `agenda`, `images`, `zip`, `mails`, `disque`, `erreurs`). Elle ne montre aucune donnée.
+- **Le journal** : `aperaw-donnees/journal/erreurs.log`. `ERREUR` : une page a planté (le visiteur voit « Oups, cette page a calé » au lieu d'une page blanche, et la santé passe en alerte pendant une heure). `INFO` : un envoi refusé (trop lourd, image illisible), pour comprendre ce qu'un membre a vécu.
+- **Les réglages PHP de l'espace membre** : `site/espace/.user.ini` (mémoire 512 Mo, envois jusqu'à 40 Mo par image). Si o2switch ne les prend pas, les mêmes valeurs se règlent dans le cPanel, « Sélectionner une version de PHP » › Options.
+- **Les sauvegardes** : JetBackup, dans le cPanel, sauvegarde tout le compte chaque jour et garde 45 jours, `aperaw-donnees` compris (une restauration se fait depuis le cPanel, fichier par fichier si besoin). Le code, lui, est sur GitHub.
+- **Une fois par mois (5 minutes)** : la surveillance est verte dans l'onglet Actions ; le journal n'a pas d'`ERREUR` inexpliquée ; JetBackup a une sauvegarde de moins de 24 h ; une connexion à l'espace membre depuis un téléphone marche.
 
 ## À compléter
 

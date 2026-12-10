@@ -9,6 +9,9 @@ if (!defined('AGENDA_APERCU')) {
     define('AGENDA_APERCU', false);
 }
 date_default_timezone_set('Europe/Paris');
+if (!AGENDA_APERCU && is_file(__DIR__ . '/_journal.php')) {
+    require_once __DIR__ . '/_journal.php';
+}
 
 const AGENDA_TYPES = ['apero' => 'Apéro', 'petit' => 'Petit format', 'workshop' => 'Workshop'];
 const AGENDA_COULEURS = ['apero' => '#EFECE6', 'petit' => '#E5484D', 'workshop' => '#C6E03A'];

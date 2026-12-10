@@ -237,7 +237,7 @@ RewriteRule ^ https://aperawangers.fr%{REQUEST_URI} [L,R=301]
 
 # Les fichiers de fabrication ne sont jamais servis
 RewriteRule ^(\\.git|source|apercu|README)(/|$) - [R=404,L]
-RewriteRule (^|/)(_[^/]*|dates-depart\\.json)$ - [R=404,L]
+RewriteRule (^|/)(_[^/]*|dates-depart\\.json|\\.user\\.ini)$ - [R=404,L]
 
 # /agenda.html -> /agenda
 RewriteCond %{THE_REQUEST} \\s/([^.?\\s]+)\\.html[\\s?]
@@ -281,7 +281,7 @@ def main():
     for f in ('site.css', 'site.js'):
         shutil.copy(os.path.join(SOURCE, f), SORTIE)
     open(os.path.join(SORTIE, 'favicon.svg'), 'w').write(FAVICON)
-    for f in ('_agenda.php', 'dates-depart.json'):
+    for f in ('_agenda.php', '_journal.php', 'dates-depart.json'):
         shutil.copy(os.path.join(SOURCE, f), SORTIE)
     for nom, titre, description, actif, indexee in PAGES:
         html = page_html(nom, titre, description, actif, indexee)
@@ -300,10 +300,11 @@ def main():
         os.remove(tmp)
         open(os.path.join(SORTIE, nom + '.html'), 'w', encoding='utf-8').write(rendu)
     if APERCU:
-        for f in ('_agenda.php', 'dates-depart.json'):
+        for f in ('_agenda.php', '_journal.php', 'dates-depart.json'):
             os.remove(os.path.join(SORTIE, f))
     if not APERCU:
         shutil.copy(os.path.join(SOURCE, 'envoi.php'), SORTIE)
+        shutil.copy(os.path.join(SOURCE, 'sante.php'), SORTIE)
         shutil.copytree(os.path.join(SOURCE, 'espace'), os.path.join(SORTIE, 'espace'), dirs_exist_ok=True)
         for ancien in ('index.html', 'agenda.html'):  # remplacés par les pages PHP
             if os.path.exists(os.path.join(SORTIE, ancien)):

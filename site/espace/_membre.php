@@ -170,7 +170,7 @@ function page_connexion(string $erreur = '', string $info = ''): void
     page('Connexion', titre_page('Apé’RAW', 'Espace membre', 'Ton profil, ton adhésion, le partage d’images de l’apéro, tes inscriptions et l’annuaire des membres.')
         . ($info !== '' ? bandeau(h($info)) : '') . ($erreur !== '' ? bandeau(h($erreur), true) : '') . '
 <form method="post" action="/espace/" class="champs panneau">
-<input type="hidden" name="action" value="connexion">
+<input type="hidden" name="action" value="connexion"><input type="hidden" name="retour" value="' . h(retour_sur((string) ($_POST['retour'] ?? $_SERVER['QUERY_STRING'] ?? ''))) . '">
 ' . f_texte('email', 'Ton e-mail', champ('email', 120), 'email', 'autocomplete="username" required autofocus') . '
 <div><label for="mdp">Mot de passe</label><input type="password" id="mdp" name="mdp" autocomplete="current-password" required></div>
 <div class="boutons"><button type="submit" class="bouton plein">Entrer</button><a href="?p=oubli" class="mono">Mot de passe oublié ?</a></div>
@@ -252,6 +252,9 @@ function page_accueil(array $moi): void
     $ins = inscriptions();
     [$a_venir] = agenda_a_venir($dates);
     $html = titre_page('Mon espace', 'Salut ' . $moi['prenom']) . messages_ok();
+    if (est_bureau($moi)) {  // sur téléphone, le menu est replié : le tableau de bord reste à portée de pouce
+        $html .= '<p class="boutons"><a class="bouton plein" href="?p=bureau">Tableau de bord du bureau</a><a class="bouton" href="?p=partages">Images de l’apéro</a></p>';
+    }
     if (est_bureau($moi) && ($n = count(demandes_en_attente())) > 0) {
         $html .= bandeau('<strong>' . $n . ' demande' . ($n > 1 ? 's' : '') . ' d’adhésion</strong> attend' . ($n > 1 ? 'ent' : '') . ' le bureau. <a href="?p=membres">Les voir</a>');
     }
@@ -330,42 +333,7 @@ function page_partage(array $moi): void
 <p class="note">JPG ou PNG. Le format paysage remplit mieux l’écran. Les images sont allégées pour l’écran ; tes originaux restent chez toi.</p></div>
 <div class="boutons"><button type="submit" class="bouton plein">Envoyer</button><span class="aide" id="etat-envoi" role="status"></span></div>
 </form>
-<script>
-(function () {
-  var f = document.getElementById("envoi-images");
-  if (!f || !window.fetch || !window.FormData || !document.createElement("canvas").toBlob) return;
-  function reduire(fichier) {
-    return new Promise(function (ok) {
-      var url = URL.createObjectURL(fichier), img = new Image();
-      img.onload = function () {
-        var m = 2560, r = Math.min(1, m / Math.max(img.naturalWidth, img.naturalHeight));
-        var c = document.createElement("canvas");
-        c.width = Math.round(img.naturalWidth * r); c.height = Math.round(img.naturalHeight * r);
-        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-        URL.revokeObjectURL(url);
-        c.toBlob(function (b) { ok(b ? new File([b], "image.jpg", { type: "image/jpeg" }) : fichier); }, "image/jpeg", 0.9);
-      };
-      img.onerror = function () { URL.revokeObjectURL(url); ok(fichier); };
-      img.src = url;
-    });
-  }
-  f.addEventListener("submit", function (ev) {
-    var champ = document.getElementById("images");
-    if (!champ.files.length) return;
-    ev.preventDefault();
-    var etat = document.getElementById("etat-envoi"), bouton = f.querySelector("button[type=submit]");
-    bouton.disabled = true; etat.textContent = "Préparation des images…";
-    Promise.all(Array.prototype.map.call(champ.files, reduire)).then(function (fichiers) {
-      var d = new FormData();
-      d.append("action", "partage"); d.append("jeton", f.elements.jeton.value);
-      fichiers.forEach(function (x) { d.append("images[]", x); });
-      etat.textContent = "Envoi…";
-      return fetch(f.action, { method: "POST", body: d, credentials: "same-origin" });
-    }).then(function (r) { window.location = r.url || "/espace/?p=partage"; })
-      .catch(function () { etat.textContent = "L’envoi n’a pas marché. Réessaie."; bouton.disabled = false; });
-  });
-})();
-</script>';
+' . script_envoi_images() . '<script>aperawEnvoi(document.getElementById("envoi-images"), 2560, 0.88);</script>';
     }
     page('Partage d’images', $html, 'partage');
 }
@@ -441,11 +409,11 @@ function page_profil(array $moi, array $erreurs = [], array $erreurs_mdp = [], s
     $html = titre_page('Mon espace', 'Mon profil', 'Ce que les autres membres voient dans l’annuaire, si tu choisis d’y figurer. Le bureau voit ton profil en entier et peut corriger ta présentation si besoin.') . messages_ok();
     $html .= '<div class="panneau"><h2>Ma photo</h2>' . ($erreur_photo !== '' ? bandeau(h($erreur_photo), true) : '') . '
 <div class="photo-profil">' . avatar($moi) . '
-<form method="post" action="/espace/?p=profil" enctype="multipart/form-data" class="champs" style="flex: 1 1 260px">
+<form method="post" action="/espace/?p=profil" enctype="multipart/form-data" class="champs" style="flex: 1 1 260px" id="envoi-photo">
 <input type="hidden" name="action" value="photo">' . champ_jeton() . '
 <div><label for="photo">' . ($a_photo ? 'Changer de photo' : 'Ajouter une photo') . '</label><input type="file" id="photo" name="photo" accept="image/jpeg,image/png,image/webp" required><p class="note">Une photo de toi, visage bien visible. Elle est recadrée en carré, au centre.</p></div>
-<div class="boutons"><button type="submit" class="bouton plein">Envoyer</button></div>
-</form>' . ($a_photo ? '<form method="post" action="/espace/?p=profil"><input type="hidden" name="action" value="photo-retirer">' . champ_jeton() . '<button type="submit" class="lien">Retirer ma photo</button></form>' : '') . '
+<div class="boutons"><button type="submit" class="bouton plein">Envoyer</button><span class="aide" role="status"></span></div>
+</form>' . script_envoi_images() . '<script>aperawEnvoi(document.getElementById("envoi-photo"), 1200, 0.88);</script>' . ($a_photo ? '<form method="post" action="/espace/?p=profil"><input type="hidden" name="action" value="photo-retirer">' . champ_jeton() . '<button type="submit" class="lien">Retirer ma photo</button></form>' : '') . '
 </div></div>';
     $html .= '<form method="post" action="/espace/?p=profil" class="champs panneau">' . erreurs_html($erreurs) . '
 <h2>Mes infos</h2>

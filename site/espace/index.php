@@ -103,7 +103,9 @@ if (!$moi) {
                 $m = membre_par_email(champ('email', 120));
                 if ($m && ($m['statut'] ?? '') === 'actif' && !empty($m['hash']) && password_verify((string) ($_POST['mdp'] ?? ''), (string) $m['hash'])) {
                     connecter($m);
-                    aller('/espace/');
+                    // On revient à la page demandée ; sinon, le bureau arrive sur son tableau de bord.
+                    $retour = retour_sur((string) ($_POST['retour'] ?? ''));
+                    aller($retour !== '' ? '/espace/?' . $retour : (est_bureau($m) ? '/espace/?p=bureau' : '/espace/'));
                 }
                 noter_essai('connexion');
                 sleep(1);
@@ -241,6 +243,11 @@ if ($p === 'image') {
 }
 
 if ($methode === 'POST') {
+    if (!$_POST && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+        // Au-delà de post_max_size, PHP jette tout l'envoi : on le dit, au lieu de « page expirée ».
+        journal_noter_si_possible('Envoi trop lourd : ' . round((int) $_SERVER['CONTENT_LENGTH'] / 1048576, 1) . ' Mo (limite ' . ini_get('post_max_size') . ')');
+        page('Envoi trop lourd', bandeau('Ton envoi était trop lourd pour le serveur. Envoie moins d’images à la fois, ou des images plus légères. <a href="javascript:history.back()">Revenir</a>', true));
+    }
     if (!hash_equals(jeton(), (string) ($_POST['jeton'] ?? ''))) {
         page('Page expirée', bandeau('La page a expiré. <a href="/espace/">Recharge-la</a> et recommence.', true));
     }

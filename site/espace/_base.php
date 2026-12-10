@@ -363,6 +363,15 @@ function deconnecter(): void
     setcookie(COOKIE, '', ['expires' => time() - 3600, 'path' => '/espace/', 'secure' => https(), 'httponly' => true, 'samesite' => 'Lax']);
 }
 
+/** La page où revenir après la connexion (« p=partages », « p=membre&id=… »), ou '' si elle n'est pas sûre. */
+function retour_sur(string $q): string
+{
+    if (!preg_match('/^p=([a-z-]{1,30})(&(id|e)=[A-Za-z0-9-]{1,60})*$/', $q, $x)) {
+        return '';
+    }
+    return in_array($x[1], ['image', 'oubli', 'candidature', 'mot-de-passe', 'zip'], true) ? '' : $q;
+}
+
 function jeton(): string
 {
     $m = moi();
@@ -444,6 +453,46 @@ function verifier_mdp(array &$erreurs): string
 
 // ---------- Les images (photos de profil, partage de l'apéro) ----------
 
+/** Note au journal un envoi refusé (niveau INFO : pas d'alerte, mais une trace pour comprendre). */
+function journal_noter_si_possible(string $message): void
+{
+    if (function_exists('journal_noter')) {
+        journal_noter($message, 'INFO');
+    }
+}
+
+/** En octets, la limite de mémoire de PHP (-1 : sans limite). */
+function limite_memoire(): int
+{
+    $v = trim((string) ini_get('memory_limit'));
+    if ($v === '' || $v === '-1') {
+        return -1;
+    }
+    $n = (int) $v;
+    switch (strtolower(substr($v, -1))) {
+        case 'g': $n *= 1024;
+        // continue
+        case 'm': $n *= 1024;
+        // continue
+        case 'k': $n *= 1024;
+    }
+    return $n;
+}
+
+/** Vrai si PHP a (ou obtient) assez de mémoire pour ouvrir puis retourner une image de $w x $h pixels. */
+function memoire_pour_image(int $w, int $h, int $poids): bool
+{
+    $besoin = memory_get_usage() + $poids + $w * $h * 10 + 48 * 1024 * 1024;
+    $limite = limite_memoire();
+    if ($limite === -1 || $limite >= $besoin) {
+        return true;
+    }
+    $mo = (int) ceil($besoin / 1048576 / 64) * 64;
+    @ini_set('memory_limit', min($mo, 1024) . 'M');
+    $limite = limite_memoire();
+    return $limite === -1 || $limite >= $besoin;
+}
+
 /** Ouvre une image envoyée (JPG, PNG ou WebP), remise à l'endroit. */
 function ouvrir_image_envoyee(array $f, string &$erreur)
 {
@@ -464,6 +513,13 @@ function ouvrir_image_envoyee(array $f, string &$erreur)
         $erreur = 'Cette image est trop grande.';
         return null;
     }
+    // Ouvrir une image prend environ 5 octets par pixel, et autant encore pour la remettre à l'endroit :
+    // on demande assez de mémoire, et si le serveur refuse, un message clair plutôt qu'une page blanche.
+    if (!memoire_pour_image((int) $info[0], (int) $info[1], (int) $f['size'])) {
+        journal_noter_si_possible('Image trop lourde pour la mémoire : ' . $info[0] . ' x ' . $info[1] . ' px');
+        $erreur = 'Cette image est trop lourde pour le serveur. Réduis-la à 4000 pixels de côté, ou envoie-la depuis un navigateur récent, qui la réduit tout seul.';
+        return null;
+    }
     $img = @imagecreatefromstring((string) file_get_contents((string) $f['tmp_name']));
     if (!$img) {
         $erreur = 'Cette image n’a pas pu être lue.';
@@ -475,6 +531,7 @@ function ouvrir_image_envoyee(array $f, string &$erreur)
         if ($angle !== 0) {
             $tourne = imagerotate($img, $angle, 0);
             if ($tourne) {
+                imagedestroy($img);
                 $img = $tourne;
             }
         }
@@ -507,6 +564,86 @@ function enregistrer_jpeg($img, string $dest, int $max, bool $carre, int $qualit
     chmod($tmp, 0600);
     rename($tmp, $dest);
     imagedestroy($out);
+}
+
+/**
+ * Le script d'envoi des images, commun au partage et à la photo de profil.
+ * Le navigateur réduit chaque image avant l'envoi (une à la fois, pour ne pas saturer un téléphone),
+ * envoie en montrant l'avancement, et dit clairement ce qui coince : connexion coupée, trop lente, refus du serveur.
+ * Sans navigateur récent, le formulaire part normalement et le serveur réduit lui-même.
+ */
+function script_envoi_images(): string
+{
+    static $deja = false;
+    if ($deja) {
+        return '';
+    }
+    $deja = true;
+    return <<<'JS'
+<script>
+window.aperawEnvoi = function (f, max, qualite) {
+  if (!f || !window.FormData || !window.XMLHttpRequest || !window.Promise || !window.URL || !document.createElement("canvas").toBlob) return;
+  var etat = f.querySelector("[role=status]"), bouton = f.querySelector("button[type=submit]"), champ = f.querySelector("input[type=file]");
+  if (!champ || !FormData.prototype.delete) return;
+  function dire(t) { if (etat) etat.textContent = t; }
+  function rate(t) { dire(t); bouton.disabled = false; }
+  function reduire(fichier) {
+    return new Promise(function (ok) {
+      var url = URL.createObjectURL(fichier), img = new Image();
+      img.onload = function () {
+        try {
+          var r = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
+          c.width = Math.max(1, Math.round(img.naturalWidth * r)); c.height = Math.max(1, Math.round(img.naturalHeight * r));
+          var x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+          URL.revokeObjectURL(url);
+          c.toBlob(function (b) {
+            c.width = c.height = 0;
+            ok(b && b.size < fichier.size ? new File([b], (fichier.name || "image").replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" }) : fichier);
+          }, "image/jpeg", qualite);
+        } catch (e) { URL.revokeObjectURL(url); ok(fichier); }
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); ok(fichier); };
+      img.src = url;
+    });
+  }
+  f.addEventListener("submit", function (ev) {
+    var liste = Array.prototype.slice.call(champ.files || []);
+    if (!liste.length) return;
+    ev.preventDefault();
+    bouton.disabled = true;
+    var prets = [], i = 0;
+    function suivant() {
+      if (i >= liste.length) { envoyer(); return; }
+      dire(liste.length > 1 ? "Préparation de l’image " + (i + 1) + " sur " + liste.length + "…" : "Préparation de l’image…");
+      reduire(liste[i]).then(function (x) { prets.push(x); i++; suivant(); });
+    }
+    function envoyer() {
+      for (var k = 0; k < prets.length; k++) {
+        if (prets[k].size > 38 * 1024 * 1024) { rate("Une image dépasse 40 Mo, même allégée. Choisis-en une plus légère."); return; }
+      }
+      var d = new FormData(f);
+      d.delete(champ.name);
+      prets.forEach(function (x) { d.append(champ.name, x, x.name); });
+      var xhr = new XMLHttpRequest();
+      xhr.open("POST", f.action);
+      xhr.timeout = 180000;
+      xhr.upload.onprogress = function (e) { if (e.lengthComputable) dire("Envoi… " + Math.round(e.loaded / e.total * 100) + " %"); };
+      xhr.onload = function () {
+        var u = xhr.responseURL || "";
+        if (xhr.status < 400 && /[?&]ok=/.test(u)) { window.location = u; return; }
+        if (/<html/i.test(xhr.responseText || "")) { document.open(); document.write(xhr.responseText); document.close(); return; }
+        rate("Le serveur n’a pas accepté l’envoi (code " + xhr.status + "). Réessaie dans un instant.");
+      };
+      xhr.onerror = function () { rate("La connexion a coupé pendant l’envoi. Réessaie, si possible en wifi."); };
+      xhr.ontimeout = function () { rate("L’envoi est trop long : la connexion est lente. Réessaie avec moins d’images à la fois."); };
+      dire("Envoi…");
+      xhr.send(d);
+    }
+    suivant();
+  });
+};
+</script>
+JS;
 }
 
 function servir_fichier(string $chemin, string $type, string $nom = '', bool $telecharger = false): void

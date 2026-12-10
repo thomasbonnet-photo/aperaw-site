@@ -3,6 +3,7 @@
 // Chaque envoi part par mail au bureau. Rien n'est stocké sur le serveur.
 declare(strict_types=1);
 date_default_timezone_set('Europe/Paris');
+require_once __DIR__ . '/_journal.php';
 
 const DESTINATAIRE = 'aperawangers@gmail.com';
 const COPIES       = ['thbphotographie@gmail.com'];  // en copie, demandé par Thomas le 8 déc. 2026
