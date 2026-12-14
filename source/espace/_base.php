@@ -11,6 +11,7 @@ const ESSAIS_MAX = 8;                     // essais ratés par quart d'heure et 
 const EXPEDITEUR = 'contact@aperawangers.fr';
 const VALIDITE_LIEN = 60 * 60 * 24 * 14;  // un lien d'invitation ou de mot de passe vaut 14 jours
 const PARTAGE_MAX = 5;                    // images par personne et par apéro, sans lien entre elles
+const PRESENTATEURS_MAX = 4;             // personnes qui présentent leur travail par apéro (les photos de soirée ne comptent pas)
 const PARTAGE_SERIE_MAX = 20;             // ou une série annoncée, avec un titre
 const PARTAGE_GARDE_JOURS = 30;           // les images partagées sont effacées un mois après l'apéro
 const MOTIF_PARTAGE = '/^(m[a-f0-9]{12})-[a-f0-9]{8}\.(jpg|png|webp)$/';  // une image partagée : l'original, tel qu'envoyé
@@ -805,6 +806,54 @@ function envoi_partage(string $eid, string $mid): array
         'usage' => ($info['usage'] ?? '') === 'soiree' ? 'soiree' : 'travail',
     ];
 }
+
+/**
+ * Ceux qui présentent leur travail à un apéro, dans l'ordre d'arrivée de leur première image :
+ * les membres, et les participants qui montrent leur travail. Les photos de soirée ne prennent pas de place.
+ */
+function presentateurs(string $eid): array
+{
+    $infos = infos_partage($eid);
+    return array_values(array_filter(array_keys(images_partagees($eid)), function ($mid) use ($infos) {
+        return ($infos[$mid]['usage'] ?? '') !== 'soiree';
+    }));
+}
+
+/** Une place pour présenter : la sienne si on présente déjà, sinon une des PRESENTATEURS_MAX. */
+function place_pour_presenter(string $eid, string $mid): bool
+{
+    $p = presentateurs($eid);
+    return in_array($mid, $p, true) || count($p) < PRESENTATEURS_MAX;
+}
+
+/**
+ * Ajoute une image qui compte comme une présentation : la place est vérifiée sous verrou,
+ * pour que deux personnes n'aient pas la dernière en même temps. Renvoie null si c'est complet, sinon ce que renvoie $ajout.
+ */
+function avec_place_pour_presenter(string $eid, string $mid, callable $ajout)
+{
+    if (in_array($mid, presentateurs($eid), true)) {
+        return $ajout();
+    }
+    creer_dossier(dossier_partage($eid));
+    $verrou = fopen(dossier_partage($eid) . '/.places', 'c');
+    flock($verrou, LOCK_EX);
+    try {
+        return count(presentateurs($eid)) < PRESENTATEURS_MAX ? $ajout() : null;
+    } finally {
+        flock($verrou, LOCK_UN);
+        fclose($verrou);
+    }
+}
+
+/** « 3 places sur 4 sont prises », pour dire où on en est. */
+function texte_places(string $eid): string
+{
+    $n = count(presentateurs($eid));
+    return $n === 0 ? 'aucune n’est encore prise' : ($n === 1 ? '1 place sur ' . PRESENTATEURS_MAX . ' est prise' : $n . ' places sur ' . PRESENTATEURS_MAX . ' sont prises');
+}
+
+const COMPLET_PRESENTATION = 'Les ' . PRESENTATEURS_MAX . ' places pour présenter son travail à cet apéro sont prises.';
 
 /** 5 images au plus, ou 20 pour une série annoncée. */
 function max_images(array $envoi): int

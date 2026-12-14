@@ -344,6 +344,9 @@ function actions_participant(array $moi, string $action): void
             if ($usage !== $avant['usage'] && count(images_partagees($eid)[$mid] ?? []) > 0) {
                 aller('/espace/?p=partage&ok=usage-fige');
             }
+            if ($usage === 'travail' && !place_pour_presenter($eid, $mid)) {
+                aller('/espace/?p=partage&ok=presentation-complete');
+            }
             $serie = ($_POST['genre'] ?? '') === 'serie';
             $texte = texte_long('texte', 300);
             $niveau = isset(NIVEAUX_RETOUR[(string) ($_POST['niveau'] ?? '')]) ? (string) $_POST['niveau'] : '1';
@@ -370,7 +373,13 @@ function actions_participant(array $moi, string $action): void
                 if ($deja >= $max) {
                     repondre_json(['erreur' => 'tu as atteint le maximum pour cet apéro', 'plein' => true]);
                 }
-                $erreur = participant_ajouter_image($moi, $e, $_FILES['original'] ?? null, $garder);
+                $ajout = function () use ($moi, $e, $garder) {
+                    return participant_ajouter_image($moi, $e, $_FILES['original'] ?? null, $garder);
+                };
+                $erreur = $garder ? $ajout() : avec_place_pour_presenter($eid, $mid, $ajout);
+                if ($erreur === null) {
+                    repondre_json(['erreur' => COMPLET_PRESENTATION, 'plein' => true]);
+                }
                 repondre_json($erreur === '' ? ['ok' => true] : ['erreur' => $erreur]);
             }
             // Sans le script : le formulaire part en entier, le serveur fait tout.
@@ -381,7 +390,15 @@ function actions_participant(array $moi, string $action): void
                     $resultat = 'participant-trop';
                     break;
                 }
-                if (participant_ajouter_image($moi, $e, $f, $garder) !== '') {
+                $ajout = function () use ($moi, $e, $f, $garder) {
+                    return participant_ajouter_image($moi, $e, $f, $garder);
+                };
+                $erreur = $garder ? $ajout() : avec_place_pour_presenter($eid, $mid, $ajout);
+                if ($erreur === null) {
+                    $resultat = 'presentation-complete';
+                    break;
+                }
+                if ($erreur !== '') {
                     $resultat = 'participant-partiel';
                     continue;
                 }
@@ -588,12 +605,18 @@ function page_envoi_participant(array $moi): void
     foreach (NIVEAUX_RETOUR as $k => [$titre, $detail]) {
         $choix .= '<label class="carte-choix"><input type="radio" name="niveau" value="' . $k . '"' . ($envoi['niveau'] === (string) $k ? ' checked' : '') . '><span><b>Niveau ' . $k . ' · « ' . h($titre) . ' »</b><br>' . h($detail) . '</span></label>';
     }
-    $soiree = $envoi['usage'] === 'soiree';
     $fige = count($mes) > 0;
+    $place = place_pour_presenter($eid, (string) $moi['id']);
+    if (!$place && !$fige) {
+        $envoi['usage'] = 'soiree';  // le tour de table est complet : il reste les photos de soirée
+    }
+    $soiree = $envoi['usage'] === 'soiree';
     $usages = '';
     foreach (['travail' => ['Mon travail, pour le tour de table', 'Montré à l’écran tel quel, puis effacé un mois après. L’asso ne garde rien.'],
         'soiree' => ['Mes photos d’une soirée Apé’RAW', 'Montrées à l’écran ; les originaux sont gardés dans les archives de l’asso, et peuvent servir à sa communication, toujours créditées.']] as $k => [$titre, $detail]) {
-        $usages .= '<label class="carte-choix"><input type="radio" name="usage" value="' . $k . '"' . ($envoi['usage'] === $k ? ' checked' : '') . ($fige && $envoi['usage'] !== $k ? ' disabled' : '') . '><span><b>' . h($titre) . '</b><br>' . h($detail) . '</span></label>';
+        $complet = $k === 'travail' && !$place;
+        $usages .= '<label class="carte-choix"><input type="radio" name="usage" value="' . $k . '"' . ($envoi['usage'] === $k ? ' checked' : '') . (($fige && $envoi['usage'] !== $k) || $complet ? ' disabled' : '') . '><span><b>' . h($titre) . '</b><br>'
+            . ($complet ? 'Complet pour cet apéro : les ' . PRESENTATEURS_MAX . ' places pour présenter sont prises.' : h($detail) . ($k === 'travail' ? ' ' . PRESENTATEURS_MAX . ' personnes au plus par soirée : ' . h(texte_places($eid)) . '.' : '')) . '</span></label>';
     }
     $html .= '<form method="post" action="/espace/?p=partage" class="champs panneau"><h2>Ton envoi</h2>
 <input type="hidden" name="action" value="participant-infos">' . champ_jeton() . '
@@ -613,7 +636,10 @@ function page_envoi_participant(array $moi): void
     }
     $html .= '<div class="panneau"><h2>Mes images · ' . count($mes) . ' sur ' . $max . '</h2>' . ($vignettes !== '' ? '<div class="vignettes">' . $vignettes . '</div>' : '<p class="aide">Aucune image pour l’instant.</p>') . '</div>';
     $reste = $max - count($mes);
-    if ($reste > 0) {
+    $stocke = envoi_participant($eid, (string) $moi['id'])['usage'];
+    if (!$place && $stocke !== 'soiree') {
+        $html .= bandeau(COMPLET_PRESENTATION . ' Tu peux encore envoyer tes photos d’une soirée Apé’RAW : choisis-le ci-dessus et enregistre.', true);
+    } elseif ($reste > 0) {
         $html .= '<form method="post" action="/espace/?p=partage" enctype="multipart/form-data" class="panneau" id="envoi-participant" data-reste="' . $reste . '" data-usage="' . $envoi['usage'] . '" data-fin="participant-fin">
 <h2>Ajouter des images</h2>
 <input type="hidden" name="action" value="participant-images">' . champ_jeton() . '

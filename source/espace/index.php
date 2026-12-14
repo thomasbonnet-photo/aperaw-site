@@ -436,7 +436,12 @@ if ($methode === 'POST') {
                     repondre_json(['erreur' => 'tu as atteint le maximum pour cet apéro', 'plein' => true]);
                 }
                 $erreur = '';
-                $nom = partage_ajouter_original($moi, $e, $_FILES['original'] ?? null, $erreur);
+                $nom = avec_place_pour_presenter($eid, (string) $moi['id'], function () use ($moi, $e, &$erreur) {
+                    return partage_ajouter_original($moi, $e, $_FILES['original'] ?? null, $erreur);
+                });
+                if ($nom === null) {
+                    repondre_json(['erreur' => COMPLET_PRESENTATION, 'plein' => true]);
+                }
                 repondre_json($nom !== '' ? ['ok' => true] : ['erreur' => $erreur]);
             }
             $resultat = 'images';
@@ -446,7 +451,14 @@ if ($methode === 'POST') {
                     break;
                 }
                 $erreur = '';
-                if (partage_ajouter_original($moi, $e, $f, $erreur) === '') {
+                $nom = avec_place_pour_presenter($eid, (string) $moi['id'], function () use ($moi, $e, $f, &$erreur) {
+                    return partage_ajouter_original($moi, $e, $f, $erreur);
+                });
+                if ($nom === null) {
+                    $resultat = 'presentation-complete';
+                    break;
+                }
+                if ($nom === '') {
                     $resultat = 'images-erreur';
                     continue;
                 }
@@ -479,6 +491,9 @@ if ($methode === 'POST') {
                 aller('/espace/?p=partage&ok=serie-titre');
             }
             $eid = (string) $e['id'];
+            if (!place_pour_presenter($eid, (string) $moi['id'])) {
+                aller('/espace/?p=partage&ok=presentation-complete');
+            }
             if (!$serie && count(images_partagees($eid)[$moi['id']] ?? []) > PARTAGE_MAX) {
                 aller('/espace/?p=partage&ok=serie-trop');
             }

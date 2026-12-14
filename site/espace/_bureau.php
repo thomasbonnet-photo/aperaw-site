@@ -557,6 +557,8 @@ function page_partages(): void
         $num = numero_edition($e);
         $html .= '<div class="panneau"><p class="surtitre">' . h(trim(date_courte($e['date']) . ($num !== '' ? ' · ' . $num : ''))) . '</p><h2>' . h(agenda_typo((string) $e['titre'])) . ' · ' . $total . ' image' . ($total > 1 ? 's' : '') . '</h2>';
         if ($total) {
+            $np = count(presentateurs((string) $eid));
+            $html .= '<p><span class="tag' . ($np >= PRESENTATEURS_MAX ? ' rouge' : ' vert') . '">' . $np . ' / ' . PRESENTATEURS_MAX . ' présentations</span> Le tour de table est limité à ' . PRESENTATEURS_MAX . ' personnes par soirée ; les photos de soirée ne comptent pas. Retirer les images de quelqu’un libère sa place.</p>';
             $html .= '<p class="aide">Dans l’ordre de passage : le premier qui a déposé passe le premier. Le zip contient les originaux, tels qu’envoyés, numérotés dans cet ordre, avec un fichier « Ordre de passage ».</p><p class="boutons"><a class="bouton plein" href="?p=zip&amp;id=' . rawurlencode((string) $eid) . '">Télécharger les originaux (.zip)</a><a class="bouton" href="?p=ecran&amp;id=' . rawurlencode((string) $eid) . '" target="_blank" rel="noopener">Aperçu en diaporama</a></p>';
             foreach ($par as $mid => $noms) {
                 $m = membre((string) $mid);
