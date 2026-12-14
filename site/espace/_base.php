@@ -267,7 +267,7 @@ function est_bureau(?array $m): bool
 function membres_actifs(): array
 {
     $liste = array_values(array_filter(membres(), function ($m) {
-        return ($m['statut'] ?? '') === 'actif';
+        return ($m['statut'] ?? '') === 'actif' && ($m['role'] ?? '') !== 'participant';
     }));
     usort($liste, function ($a, $b) {
         return strcmp(mb_strtolower(nom_complet($a)), mb_strtolower(nom_complet($b)));
@@ -917,6 +917,9 @@ function retirer_membre_partout(string $id): void
         }
     });
     effacer_images_membre($id);
+    if (function_exists('originaux_retirer_membre')) {
+        originaux_retirer_membre($id);
+    }
 }
 
 /** La même date, un mois plus tard (le 31 janvier donne le 28 février, pas le 3 mars). */
@@ -1016,6 +1019,9 @@ function fin_espace(array $m): ?array
 /** « Président », « Trésorière »… pour un membre du bureau ; « Bureau » sans fonction ; « Membre » sinon. */
 function titre_bureau(array $m): string
 {
+    if (($m['role'] ?? '') === 'participant') {
+        return 'Participant';
+    }
     if (!est_bureau($m)) {
         return 'Membre';
     }
@@ -1087,6 +1093,9 @@ function entretien_quotidien(): void
     modifier_json('reglages.json', function (array &$r) use ($auj) {
         $r['entretien'] = $auj;
     });
+    if (function_exists('participants_nettoyer')) {
+        participants_nettoyer();
+    }
     $repondre = ($b = membres_du_bureau()) ? (string) $b[0]['email'] : '';
     foreach (membres_actifs() as $m) {
         $fe = fin_espace($m);
@@ -1274,7 +1283,7 @@ table.editions td { vertical-align: middle; }
 .vignette img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .vignette form { position: absolute; right: 6px; top: 6px; margin: 0; }
 .vignette button { background: var(--blanc); border: 0; padding: 4px 8px; font-family: "IBM Plex Mono", monospace; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; cursor: pointer; }
-.depot { border: 2px dashed #C9C1B4; padding: 18px; background: #FAF8F4; display: grid; gap: 12px; }
+.depot { border: 2px dashed #C9C1B4; padding: 18px; background: #FAF8F4; display: grid; gap: 12px; min-width: 0; } .depot > * { min-width: 0; overflow-wrap: anywhere; } .depot input[type=file] { max-width: 100%; }
 .fichier { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--trait); }
 .fichier:last-child { border-bottom: 0; }
 .fichier .type { font-family: "IBM Plex Mono", monospace; font-size: 11px; font-weight: 500; letter-spacing: 1px; text-transform: uppercase; color: var(--creme); background: var(--noir); padding: 3px 6px; min-width: 44px; text-align: center; }
@@ -1323,8 +1332,13 @@ function page(string $titre, string $contenu, string $actif = ''): void
             . '<p class="mono"><a href="' . h(agenda_lien('accueil')) . '">← Le site d’Apé’RAW</a></p></div></div></body></html>';
         exit;
     }
+    $participant = ($m['role'] ?? '') === 'participant';
     $groupes = [
-        'Mon espace' => [
+        'Mon espace' => $participant ? [
+            'accueil' => ['/espace/', 'Accueil', 0],
+            'partage' => ['?p=partage', 'Envoyer mes images', 0],
+            'profil' => ['?p=profil', 'Mon profil', 0],
+        ] : [
             'accueil' => ['/espace/', 'Accueil', 0],
             'partage' => ['?p=partage', 'Partage d’images', 0],
             'rendez-vous' => ['?p=rendez-vous', 'Rendez-vous', 0],
@@ -1337,6 +1351,7 @@ function page(string $titre, string $contenu, string $actif = ''): void
             'bureau' => ['?p=bureau', 'Tableau de bord', 0],
             'calendrier' => ['?p=calendrier', 'Calendrier de l’asso', function_exists('calendrier_en_retard') ? calendrier_en_retard() : 0],
             'membres' => ['?p=membres', 'Membres', count(demandes_en_attente())],
+            'participants' => ['?p=participants', 'Participants', function_exists('participants_qui_veulent_adherer') ? count(participants_qui_veulent_adherer()) : 0],
             'dates' => ['?p=dates', 'Dates et éditions', 0],
             'partages' => ['?p=partages', 'Images de l’apéro', 0],
             'ecrire' => ['?p=ecrire', 'Écrire aux membres', 0],
@@ -1355,7 +1370,7 @@ function page(string $titre, string $contenu, string $actif = ''): void
     echo debut_html($titre) . '
 <div class="app">
 <aside class="barre">
-' . logo_html() . '<p class="sous-logo">Espace membre</p>
+' . logo_html() . '<p class="sous-logo">' . ($participant ? 'Espace participant' : 'Espace membre') . '</p>
 <div class="qui">' . avatar($m) . '<div><small>' . h(titre_bureau($m)) . '</small><b>' . h(nom_complet($m)) . '</b></div></div>
 <details class="menu" open><summary class="mono">Menu</summary><nav aria-label="Menu de l’espace membre">' . $nav . '</nav></details>
 <div class="bas-barre"><a class="mono" href="' . h(agenda_lien('accueil')) . '">Le site</a><form method="post" action="/espace/"><input type="hidden" name="action" value="deconnexion">' . champ_jeton() . '<button type="submit" class="lien">Sortir</button></form></div>

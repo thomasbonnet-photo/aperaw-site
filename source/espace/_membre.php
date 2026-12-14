@@ -134,11 +134,23 @@ function messages_ok(): string
         'interdit' => 'Ce n’est pas possible.',
         'dernier' => 'Il faut garder au moins un membre du bureau.',
         'mail' => 'C’est enregistré, mais le mail n’a pas pu partir. Réessaie plus tard.',
+        'participant-partiel' => 'Une partie de tes images n’est pas arrivée (une image, 40 Mo au plus). Les autres sont là ; réessaie pour les manquantes.',
+        'participant-trop' => 'Tu as atteint le maximum pour cet apéro : retires-en une pour en mettre une autre.',
+        'participant-infos' => 'C’est noté pour ton envoi.',
+        'serie-titre' => 'Une série a besoin d’un titre.',
+        'serie-trop' => 'Tu as déjà plus de ' . PARTICIPANT_MAX . ' images : retires-en avant de quitter la série.',
+        'adhesion-demandee' => 'C’est demandé : le bureau va passer ton compte en membre et te dira comment régler la cotisation.',
+        'participant-membre' => 'C’est fait : son compte est maintenant celui d’un membre, et il a reçu un mail.',
+        'participant-ferme' => 'Le compte est fermé.',
     ];
     $ok = (string) ($_GET['ok'] ?? '');
     if ($ok === 'mercredis') {
         $n = (int) ($_GET['n'] ?? 0);
         return bandeau($n === 0 ? 'Rien à ajouter : ces apéros sont déjà là.' : ($n === 1 ? '1 apéro ajouté.' : $n . ' apéros ajoutés.'));
+    }
+    if ($ok === 'participant-images') {
+        $n = max(1, (int) ($_GET['n'] ?? 1));
+        return bandeau(($n > 1 ? 'Tes ' . $n . ' images sont arrivées' : 'Ton image est arrivée') . ' : tu reçois un mail de confirmation.');
     }
     if ($ok === 'envoye' && isset($_GET['n'])) {
         $n = (int) $_GET['n'];
@@ -147,7 +159,7 @@ function messages_ok(): string
     if (!isset($messages[$ok])) {
         return '';
     }
-    return bandeau(h($messages[$ok]), in_array($ok, ['introuvable', 'passe', 'interdit', 'dernier', 'complet', 'ferme', 'mail', 'trop'], true));
+    return bandeau(h($messages[$ok]), in_array($ok, ['introuvable', 'passe', 'interdit', 'dernier', 'complet', 'ferme', 'mail', 'trop', 'participant-partiel', 'participant-trop', 'serie-titre', 'serie-trop'], true));
 }
 
 /** Une ligne de rendez-vous (dates, inscriptions, éditions). */
@@ -177,7 +189,8 @@ function page_connexion(string $erreur = '', string $info = ''): void
 <div><label for="mdp">Mot de passe</label><input type="password" id="mdp" name="mdp" autocomplete="current-password" required></div>
 <div class="boutons"><button type="submit" class="bouton plein">Entrer</button><a href="?p=oubli" class="mono">Mot de passe oublié ?</a></div>
 </form>
-<div class="panneau sombre"><h2>Pas encore membre ?</h2><p class="aide">L’apéro reste gratuit et ouvert à tous. Devenir membre, c’est adhérer à l’asso (15 € par an) : tu as ton espace ici, la priorité sur les petits formats et le premier accès aux workshops.</p><p><a class="bouton" href="?p=candidature">Demander à adhérer</a></p></div>');
+<div class="panneau sombre"><h2>Pas encore membre ?</h2><p class="aide">L’apéro reste gratuit et ouvert à tous. Devenir membre, c’est adhérer à l’asso (15 € par an) : tu as ton espace ici, la priorité sur les petits formats et le premier accès aux workshops.</p><p><a class="bouton" href="?p=candidature">Demander à adhérer</a></p></div>
+<div class="panneau"><h2>Des images d’une soirée ?</h2><p class="aide">Sans adhérer, crée un compte participant, gratuit : tes images passent à l’écran du prochain apéro, créditées à ton nom.</p><p><a class="bouton" href="?p=participer">Créer mon compte participant</a></p></div>');
 }
 
 function page_premiere(string $cle, array $erreurs): void
@@ -249,6 +262,9 @@ function page_nouveau_mdp(array $m, string $t, array $erreurs): void
 
 function page_accueil(array $moi): void
 {
+    if (est_participant($moi)) {
+        page_accueil_participant($moi);
+    }
     $dates = agenda_toutes();
     $numeros = numeros_editions($dates);
     $ins = inscriptions();
@@ -295,6 +311,9 @@ function page_accueil(array $moi): void
 
 function page_partage(array $moi): void
 {
+    if (est_participant($moi)) {
+        page_envoi_participant($moi);
+    }
     $e = apero_du_partage();
     $num = numero_edition($e);
     $mes = images_partagees((string) $e['id'])[$moi['id']] ?? [];
@@ -406,6 +425,9 @@ function page_annuaire(array $moi): void
 
 function page_profil(array $moi, array $erreurs = [], array $erreurs_mdp = [], string $erreur_photo = ''): void
 {
+    if (est_participant($moi)) {
+        page_profil_participant($moi, $erreurs, $erreurs_mdp, $erreur_photo);
+    }
     $p = $moi['profil'] ?? [];
     $a_photo = is_file(photo_profil((string) $moi['id']));
     $html = titre_page('Mon espace', 'Mon profil', 'Ce que les autres membres voient dans l’annuaire, si tu choisis d’y figurer. Le bureau voit ton profil en entier et peut corriger ta présentation si besoin.') . messages_ok();
@@ -440,7 +462,7 @@ function page_profil(array $moi, array $erreurs = [], array $erreurs_mdp = [], s
 
 function page_quitter(array $moi, string $erreur = ''): void
 {
-    page('Supprimer mon compte', titre_page('Mon profil', 'Supprimer mon compte ?', 'Ton profil, ta photo, tes images partagées, tes inscriptions et ta place dans l’annuaire sont effacés. Ton adhésion à l’asso, elle, reste valable : le bureau garde le registre des adhérents.')
+    page('Supprimer mon compte', titre_page('Mon profil', 'Supprimer mon compte ?', est_participant($moi) ? 'Ton compte, ta photo et tes images pour le prochain apéro sont effacés. Les originaux déjà rangés dans les archives de l’asso y restent ; pour les faire retirer, écris à contact@aperawangers.fr.' : 'Ton profil, ta photo, tes images partagées, tes inscriptions et ta place dans l’annuaire sont effacés. Ton adhésion à l’asso, elle, reste valable : le bureau garde le registre des adhérents.')
         . ($erreur !== '' ? bandeau(h($erreur), true) : '') . '
 <form method="post" action="/espace/?p=quitter" class="champs panneau">
 <input type="hidden" name="action" value="quitter">' . champ_jeton() . '

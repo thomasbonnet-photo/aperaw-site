@@ -548,7 +548,7 @@ function aperos_avec_images(): array
 function page_partages(): void
 {
     nettoyer_partages();
-    $html = titre_page('Bureau', 'Images de l’apéro', 'Les images déposées par les membres, prêtes pour l’écran. Le partage ferme à midi le jour de l’apéro ; les images sont effacées un mois après.') . messages_ok();
+    $html = titre_page('Bureau', 'Images de l’apéro', 'Les images déposées par les membres et les participants, prêtes pour l’écran. Le partage ferme à midi le jour de l’apéro ; les images sont effacées un mois après.') . messages_ok();
     foreach (aperos_avec_images() as $eid => $e) {
         $par = images_partagees((string) $eid);
         $infos = infos_partage((string) $eid);
@@ -559,7 +559,7 @@ function page_partages(): void
             $html .= '<p class="aide">Dans l’ordre de passage : le premier qui a déposé passe le premier.</p><p class="boutons"><a class="bouton plein" href="?p=ecran&amp;id=' . rawurlencode((string) $eid) . '" target="_blank" rel="noopener">Lancer le diaporama</a><a class="bouton" href="?p=zip&amp;id=' . rawurlencode((string) $eid) . '">Tout télécharger (.zip)</a></p>';
             foreach ($par as $mid => $noms) {
                 $m = membre((string) $mid);
-                $html .= '<div class="ligne-carte"><div class="quoi">' . ($m ? avatar($m) . '<div class="nom">' . h(nom_complet($m)) . '</div>' : '<div class="nom">Ancien membre</div>') . '</div><div class="quand">' . count($noms) . ' image' . (count($noms) > 1 ? 's' : '') . '</div></div>'
+                $html .= '<div class="ligne-carte"><div class="quoi">' . ($m ? avatar($m) . '<div class="nom">' . (est_participant($m) ? '<span class="tag gris">Participant</span>' . h(credit($m)) : h(nom_complet($m))) . (!empty($infos[$mid]['serie']) ? ' <span class="tag vert">Série</span>' : '') . '</div>' : '<div class="nom">Ancien membre</div>') . '</div><div class="quand">' . count($noms) . ' image' . (count($noms) > 1 ? 's' : '') . '</div></div>'
                     . '<p>' . niveau_html($infos[$mid] ?? null) . '</p>' . (($infos[$mid]['texte'] ?? '') !== '' ? '<p class="aide">' . nl2br(h((string) $infos[$mid]['texte'])) . '</p>' : '')
                     . '<div class="vignettes">';
                 foreach ($noms as $nom) {
@@ -591,11 +591,12 @@ function page_ecran(string $eid): void
     foreach (images_partagees($eid) as $mid => $noms) {
         $m = membre((string) $mid);
         $niv = (string) ($infos[$mid]['niveau'] ?? '');
-        $diapos[] = ['carte' => true, 'qui' => $m ? nom_complet($m) : '', 'n' => count($noms) . ' image' . (count($noms) > 1 ? 's' : ''),
+        $qui = $m ? (est_participant($m) ? credit($m) : nom_complet($m)) : '';
+        $diapos[] = ['carte' => true, 'qui' => $qui, 'n' => count($noms) . ' image' . (count($noms) > 1 ? 's' : '') . (!empty($infos[$mid]['serie']) ? ' · une série' : ''),
             'niveau' => isset(NIVEAUX_RETOUR[$niv]) ? 'Niveau ' . $niv . ' · « ' . NIVEAUX_RETOUR[$niv][0] . ' »' : '',
             'detail' => isset(NIVEAUX_RETOUR[$niv]) ? NIVEAUX_RETOUR[$niv][1] : '', 'texte' => (string) ($infos[$mid]['texte'] ?? '')];
         foreach ($noms as $i => $nom) {
-            $diapos[] = ['src' => '?p=image&quoi=partage&e=' . rawurlencode($eid) . '&f=' . rawurlencode($nom), 'qui' => $m ? nom_complet($m) : '', 'n' => ($i + 1) . '/' . count($noms)];
+            $diapos[] = ['src' => '?p=image&quoi=partage&e=' . rawurlencode($eid) . '&f=' . rawurlencode($nom), 'qui' => $qui, 'n' => ($i + 1) . '/' . count($noms)];
         }
     }
     echo '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>Diaporama · Apé’RAW</title>

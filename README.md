@@ -39,9 +39,24 @@ Pour regarder sans serveur : `python3 source/build.py --apercu`, puis ouvrir `ap
 - Le calendrier de l'asso (bureau › Calendrier de l'asso, et un résumé sur le tableau de bord) : la création, chaque mois (trésorerie, contrôle du site), chaque année (AG à l'apéro de décembre, comptes, convocation, déclarations), et ce qui ne vient que si besoin (subvention, buvette, statuts…). Chaque échéance se coche « Fait » (`aperaw-donnees/calendrier.json`) ; le menu compte celles en retard. La liste se modifie dans `source/espace/_calendrier.php`. Les mêmes rendez-vous sont dans l'agenda Google de Thomas.
 - Les images (partage, photo de profil) sont réduites par le navigateur avant l'envoi, une à la fois, avec l'avancement affiché et un message clair si la connexion coupe. Sans navigateur récent, le serveur les réduit lui-même.
 
+## L’espace participant
+
+- Pour ceux qui envoient leurs images d’une soirée sans adhérer : https://aperawangers.fr/participer (ou `/espace/?p=participer`). Le compte s’ouvre tout de suite, après avoir accepté la charte et l’accord pour les images (montrées à l’écran et dans la communication, toujours créditées « Prénom Nom · @compte »). Un mail donne le lien pour choisir le mot de passe ; un compte jamais ouvert s’efface au bout d’un mois.
+- Un participant a son accueil (le prochain apéro, les prochaines dates), « Envoyer mes images » et son profil (photo, nom, Instagram). Pas d’annuaire, pas de rendez-vous, rien sur le site. Dans `membres.json`, c’est le rôle `participant`.
+- Ses images vont au prochain apéro dont le partage est ouvert (il ferme à midi le jour même ; après, c’est le suivant) : 5 au plus, ou 20 s’il annonce une série, avec un titre. Elles passent dans « Images de l’apéro » et le diaporama, créditées.
+- Mails : « bien reçu » après chaque envoi, et un rappel deux jours avant chaque apéro (à partir de 9 h).
+- Le bureau : page « Participants » (la liste, « Passer en membre » quand quelqu’un clique « Je veux adhérer », « Fermer le compte », l’état du Drive).
+- Le code : `source/espace/_participant.php`. L’essai : `node outils/essai-participant.js`.
+
+### Les originaux dans le Drive
+
+- Le navigateur envoie chaque image en entier, avec une version allégée pour l’écran. L’original attend dans `aperaw-donnees/originaux/` (liste : `originaux.json`), puis part dans le Drive de l’asso : « Apé’RAW Photo › Originaux envoyés via le site › Prénom Nom · Apé’RAW du 13 janvier 2027 ». Une fois rangé, le serveur l’efface.
+- Le pont est un script Google (`outils/drive-originaux.gs`), déployé en application Web avec le compte de Thomas. Le site lui envoie un petit message ; le script récupère l’original par un lien signé (valable une heure) et le range. Ses réglages côté site : `aperaw-donnees/drive.json` (`url` du script, `cle` partagée ; jamais sur GitHub).
+- L’envoi se fait juste après la réponse quand le serveur le permet, et dans tous les cas à chaque passage de la surveillance (`/espace/?p=originaux`, tous les quarts d’heure). En cas d’échec : nouvel essai 5 min plus tard, puis 10, 20… Après 12 échecs, l’original reste sur le serveur et la surveillance passe au rouge.
+
 ## Maintenance
 
-- **Avant chaque mise en ligne** : `python3 source/build.py`, puis `node outils/essai-espace.js` (il faut Playwright). L'essai joue l'espace membre sur un téléphone simulé : connexion, partage de photos de 12 à 45 Mpx, photo de profil, envoi trop lourd, page qui plante. Tout doit être vert.
+- **Avant chaque mise en ligne** : `python3 source/build.py`, puis `node outils/essai-espace.js` et `node outils/essai-participant.js` (il faut Playwright). L'essai joue l'espace membre sur un téléphone simulé : connexion, partage de photos de 12 à 45 Mpx, photo de profil, envoi trop lourd, page qui plante. Tout doit être vert.
 - **La surveillance** (`.github/workflows/surveillance.yml`, `outils/surveiller.sh`) : toutes les 15 minutes, GitHub ouvre l'accueil, l'agenda, la galerie, l'espace membre, une photo et la page de santé, et vérifie la redirection https et le certificat. Si quelque chose ne va pas, la vérification passe au rouge et GitHub envoie un mail. À la main : onglet Actions › Surveillance du site › Run workflow. Sur un dépôt public, GitHub met en pause les tâches planifiées après 60 jours sans changement : il suffit alors de la réactiver dans l'onglet Actions.
 - **La page de santé** : https://aperawangers.fr/sante répond `ok`, ou le nom de ce qui coince (`donnees`, `fichiers`, `agenda`, `images`, `zip`, `mails`, `disque`, `erreurs`). Elle ne montre aucune donnée.
 - **Le journal** : `aperaw-donnees/journal/erreurs.log`. `ERREUR` : une page a planté (le visiteur voit « Oups, cette page a calé » au lieu d'une page blanche, et la santé passe en alerte pendant une heure). `INFO` : un envoi refusé (trop lourd, image illisible), pour comprendre ce qu'un membre a vécu.

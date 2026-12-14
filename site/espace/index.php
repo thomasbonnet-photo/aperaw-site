@@ -8,6 +8,7 @@ require __DIR__ . '/_base.php';
 require __DIR__ . '/_membre.php';
 require __DIR__ . '/_bureau.php';
 require __DIR__ . '/_calendrier.php';
+require __DIR__ . '/_participant.php';
 
 header('X-Robots-Tag: noindex, nofollow');
 header('Cache-Control: no-store');
@@ -20,6 +21,25 @@ $action = (string) ($_POST['action'] ?? '');
 $p = (string) ($_GET['p'] ?? '');
 
 entretien_quotidien();
+rappels_participants();
+
+// Les originaux des participants, pour le script Google qui les range dans le Drive (lien signé, sans compte).
+if ($p === 'original') {
+    original_servir();
+}
+// La surveillance (GitHub, tous les quarts d'heure) passe ici : on envoie au Drive ce qui attend.
+if ($p === 'originaux') {
+    originaux_envoyer(150);
+    $l = originaux();
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['branche' => (bool) drive_reglages(), 'attente' => count(array_filter($l, function ($o) {
+        return $o['statut'] === 'attente';
+    })), 'bloques' => count(array_filter($l, function ($o) {
+        return $o['statut'] === 'bloque';
+    }))]);
+    exit;
+}
+originaux_relancer();
 
 /** Les fichiers envoyés sous un même nom (name="images[]"), un par un. */
 function fichiers_envoyes(string $cle): array
@@ -139,6 +159,10 @@ if (!$moi) {
                 }
                 noter_essai('candidature');
                 $deja = membre_par_email($email);
+                if ($deja && est_participant($deja)) {
+                    envoyer_mail($email, 'Ton adhésion à Apé’RAW', "Bonjour {$deja['prenom']},\n\nTu as déjà un compte participant avec cette adresse. Pour adhérer, connecte-toi et clique sur « Je veux adhérer » : le bureau passera ton compte en membre, sans rien perdre.\n" . site_url() . "/espace/\n\n" . signature_bureau());
+                    aller('/espace/?p=candidature&envoyee=1');
+                }
                 if ($deja) {
                     envoyer_mail($email, 'Ton compte Apé’RAW', "Bonjour,\n\nUne demande d’adhésion vient d’être faite avec cette adresse, mais elle est déjà connue de l’espace membre.\n\n"
                         . (($deja['statut'] ?? '') === 'candidat' ? "Ta demande est déjà entre les mains du bureau : tu recevras un mail dès qu’elle est acceptée." : "Tu peux te connecter ici (ou demander un nouveau mot de passe) : " . site_url() . "/espace/")
@@ -167,6 +191,56 @@ if (!$moi) {
                     envoyer_mail($a, 'Demande d’adhésion : ' . $prenom . ' ' . $nom, "Une nouvelle demande d’adhésion attend le bureau.\n\n$detail\nPour l’accepter ou la refuser, en un clic :\n" . site_url() . '/espace/?p=membre&id=' . $id);
                 }
                 aller('/espace/?p=candidature&envoyee=1');
+                break;
+
+            case 'participer':
+                if (champ('site_web', 200) !== '' || (time() - (int) ($_POST['t'] ?? 0)) < 3) {
+                    aller('/espace/?p=participer&envoyee=1');  // un robot : on ne garde rien
+                }
+                $erreurs = [];
+                if (trop_d_essais('participer', 5)) {
+                    $erreurs[] = 'Trop de demandes depuis cette connexion. Réessaie dans un quart d’heure.';
+                }
+                $prenom = champ('prenom', 60);
+                $nom = champ('nom', 60);
+                $email = mb_strtolower(champ('email', 120));
+                $insta = champ('instagram', 80);
+                if ($prenom === '' || $nom === '') {
+                    $erreurs[] = 'Il faut ton prénom et ton nom : ils créditent tes images.';
+                }
+                if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                    $erreurs[] = 'L’e-mail n’est pas valide.';
+                }
+                if ($insta !== '' && instagram_url($insta) === '') {
+                    $erreurs[] = 'Le compte Instagram n’est pas valide (exemple : @aperawangers).';
+                }
+                if (($_POST['charte'] ?? '') !== 'oui') {
+                    $erreurs[] = 'Il faut accepter la charte.';
+                }
+                if (($_POST['accord'] ?? '') !== 'oui') {
+                    $erreurs[] = 'Il faut accepter que tes images soient montrées, créditées à ton nom.';
+                }
+                if ($erreurs) {
+                    page_participer($erreurs, false);
+                }
+                noter_essai('participer');
+                if ($deja = membre_par_email($email)) {
+                    envoyer_mail($email, 'Ton compte Apé’RAW', "Bonjour,\n\nUn compte participant vient d’être demandé avec cette adresse, mais elle a déjà un compte sur l’espace d’Apé’RAW.\n\n"
+                        . (($deja['statut'] ?? '') === 'candidat' ? 'Ta demande d’adhésion est entre les mains du bureau : tu recevras un mail dès qu’elle est acceptée.' : 'Tu peux te connecter (ou demander un nouveau mot de passe) ici : ' . site_url() . '/espace/')
+                        . "\n\nSi ce n’est pas toi, ignore ce message.");
+                    aller('/espace/?p=participer&envoyee=1');
+                }
+                $id = nouvel_id('m');
+                modifier_membres(function (array &$liste) use ($id, $prenom, $nom, $email, $insta) {
+                    $liste[] = ['id' => $id, 'email' => $email, 'prenom' => $prenom, 'nom' => $nom, 'role' => 'participant', 'statut' => 'actif',
+                        'cree' => date('c'), 'profil' => ['instagram' => $insta, 'annuaire' => false, 'photos' => 'oui'],
+                        'participant' => ['charte' => date('c'), 'accord' => date('c'), 'accord_texte' => texte_accord()]];
+                });
+                $lien = creer_lien($id, 'invitation');
+                envoyer_mail($email, 'Ton compte participant Apé’RAW', "Bonjour $prenom,\n\nTon compte participant est prêt. Choisis ton mot de passe pour y entrer (lien valable 14 jours) :\n$lien\n\n"
+                    . 'Ensuite, tu pourras envoyer tes images : jusqu’à ' . PARTICIPANT_MAX . ' par apéro, ou ' . PARTICIPANT_SERIE_MAX . ' pour une série. Elles passeront à l’écran du prochain Apé’RAW, créditées à ton nom.'
+                    . "\n\nSi ce n’est pas toi, ignore ce message : le compte s’effacera tout seul.\n\n" . signature_bureau());
+                aller('/espace/?p=participer&envoyee=1');
                 break;
 
             case 'oubli':
@@ -203,6 +277,9 @@ if (!$moi) {
         aller('/espace/');
     }
     switch ($p) {
+        case 'participer':
+            page_participer([], isset($_GET['envoyee']));
+            break;
         case 'candidature':
             page_candidature([], isset($_GET['envoyee']));
             break;
@@ -247,12 +324,26 @@ if ($methode === 'POST') {
     if (!$_POST && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
         // Au-delà de post_max_size, PHP jette tout l'envoi : on le dit, au lieu de « page expirée ».
         journal_noter_si_possible('Envoi trop lourd : ' . round((int) $_SERVER['CONTENT_LENGTH'] / 1048576, 1) . ' Mo (limite ' . ini_get('post_max_size') . ')');
+        if (($_SERVER['HTTP_X_APERAW'] ?? '') === 'envoi') {
+            repondre_json(['erreur' => 'elle est trop lourde pour le serveur']);
+        }
         page('Envoi trop lourd', bandeau('Ton envoi était trop lourd pour le serveur. Envoie moins d’images à la fois, ou des images plus légères. <a href="javascript:history.back()">Revenir</a>', true));
     }
     if (!hash_equals(jeton(), (string) ($_POST['jeton'] ?? ''))) {
+        if (($_SERVER['HTTP_X_APERAW'] ?? '') === 'envoi') {
+            repondre_json(['erreur' => 'la page a expiré : recharge-la et recommence']);
+        }
         page('Page expirée', bandeau('La page a expiré. <a href="/espace/">Recharge-la</a> et recommence.', true));
     }
     $id = champ('id', 40);
+
+    // ---------- Les actions d'un participant ----------
+    if (est_participant($moi)) {
+        actions_participant($moi, $action);
+        if (!in_array($action, ['deconnexion', 'photo', 'photo-retirer', 'changer-mdp', 'quitter'], true)) {
+            aller('/espace/');
+        }
+    }
 
     // ---------- Les actions de chaque membre ----------
     switch ($action) {
@@ -426,6 +517,31 @@ if ($methode === 'POST') {
 
     // ---------- Les actions du bureau ----------
     switch ($action) {
+        case 'participant-membre':
+            $m = membre($id);
+            if (!est_participant($m)) {
+                aller('/espace/?p=participants&ok=introuvable');
+            }
+            modifier_membre($id, function (array &$x) use ($moi) {
+                $x['role'] = 'membre';
+                $x['valide'] = ['le' => date('c'), 'par' => $moi['id']];
+                $x['adhesion'] = ($x['adhesion'] ?? []) + ['depuis' => agenda_aujourdhui()];
+                $x['participant']['membre_le'] = date('c');
+                unset($x['participant']['adhesion_demandee']);
+            });
+            envoyer_mail((string) $m['email'], 'Bienvenue dans Apé’RAW !', "Bonjour {$m['prenom']},\n\nLe bureau a passé ton compte en membre : bienvenue dans Apé’RAW !\n\nTon espace s’agrandit : ton adhésion, l’annuaire des membres (si tu choisis d’y figurer), les inscriptions aux petits formats et aux workshops.\n" . site_url() . "/espace/\n\nLa cotisation : " . cotisation_comment() . "\n\nÀ très vite,\n" . signature_bureau());
+            aller('/espace/?p=membre&id=' . rawurlencode($id) . '&ok=participant-membre');
+            break;
+
+        case 'fermer-participant':
+            $m = membre($id);
+            if (!est_participant($m)) {
+                aller('/espace/?p=participants&ok=introuvable');
+            }
+            retirer_membre_partout($id);
+            aller('/espace/?p=participants&ok=participant-ferme');
+            break;
+
         case 'accepter':
             $m = membre($id);
             if (!$m || ($m['statut'] ?? '') !== 'candidat') {
@@ -713,6 +829,9 @@ if ($methode === 'POST') {
             $f = (string) ($_POST['f'] ?? '');
             if (id_sur($eid) && preg_match('/^m[a-f0-9]{12}-[a-f0-9]{8}\.jpg$/', $f)) {
                 effacer_image_partagee($eid, $f);
+                originaux_retirer(function ($o) use ($eid, $f) {
+                    return $o['eid'] === $eid && $o['image'] === $f;
+                });
             }
             aller('/espace/?p=partages&ok=image-retiree');
             break;
@@ -854,6 +973,9 @@ if ($methode === 'POST') {
 // ---------- Les pages ----------
 
 $id = (string) ($_GET['id'] ?? '');
+if (est_participant($moi) && !in_array($p, ['', 'partage', 'profil', 'quitter'], true)) {
+    aller('/espace/');
+}
 switch ($p) {
     case 'partage':
         page_partage($moi);
@@ -880,6 +1002,16 @@ if ($bureau) {
             break;
         case 'membres':
             page_membres();
+            break;
+        case 'participants':
+            page_participants();
+            break;
+        case 'fermer-participant':
+            $m = membre($id);
+            if (!est_participant($m)) {
+                aller('/espace/?p=participants&ok=introuvable');
+            }
+            page_fermer_participant($m);
             break;
         case 'recap':
             page_recap();
