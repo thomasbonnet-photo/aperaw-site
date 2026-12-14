@@ -220,44 +220,158 @@ function panneau_publications(): string
         . '<p class="mono"><a href="?p=publications">Tout le calendrier des publications →</a></p></div>';
 }
 
+const FORMATS_COURTS = ['post' => 'Post', 'carrousel' => 'Carr.', 'reel' => 'Réel', 'story' => 'Story'];
+const JOURS_COURTS = [1 => 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.', 'dim.'];
+
+function mois_de(string $date): string
+{
+    return substr($date, 0, 7);
+}
+
+function nom_du_mois(string $mois): string
+{
+    return ucfirst(AGENDA_MOIS[(int) substr($mois, 5, 2)]) . ' ' . substr($mois, 0, 4);
+}
+
+/** Une case du calendrier : la couleur du sujet, le format, le titre, qui, où on en est. */
+function case_publication(array $p): string
+{
+    $statut = (string) ($p['statut'] ?? 'a-faire');
+    $retard = $statut !== 'publie' && $p['date'] < agenda_aujourdhui();
+    return '<a class="cal-publi s-' . h($p['sujet']) . ' st-' . h($statut) . ($retard ? ' retard' : '') . '" href="?p=publication&amp;id=' . rawurlencode($p['id']) . '" data-id="' . h($p['id']) . '">'
+        . '<span class="cal-format">' . h(FORMATS_COURTS[$p['format']] ?? '') . '</span>'
+        . '<span class="cal-txt"><b>' . h($p['titre']) . '</b><span>' . h(($p['qui'] ?? '') !== '' ? $p['qui'] : 'À répartir') . '</span>'
+        . '<small>' . ($retard ? 'En retard' : h(STATUTS_PUBLI[$statut] ?? '')) . '</small></span></a>';
+}
+
 function page_publications(): void
 {
     publications_completer();
     $auj = agenda_aujourdhui();
-    $html = titre_page('Bureau', 'Publications', 'Le calendrier Insta de @aperawangers. Les éditions se remplissent toutes seules, le plan du workshop d’Eliya est posé. Choisis qui s’en charge, passe en « Prêt » quand le visuel et la légende sont faits, puis en « Publié ».'
-        . (STRATEGIE_INSTA !== '' ? ' <a href="' . h(STRATEGIE_INSTA) . '" target="_blank" rel="noopener">La stratégie</a>' : '')) . messages_ok()
-        . '<p class="boutons"><a class="bouton plein" href="?p=publication">Ajouter une publication</a><a class="bouton" href="https://www.instagram.com/aperawangers/" target="_blank" rel="noopener">Ouvrir le compte</a></p>';
+    $mois = (string) ($_GET['mois'] ?? '');
+    if (!preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $mois)) {
+        $mois = mois_de($auj);
+    }
+    $sujet = (string) ($_GET['sujet'] ?? '');
+    $sujet = isset(SUJETS_PUBLI[$sujet]) ? $sujet : '';
+    $qui = mb_substr((string) ($_GET['qui'] ?? ''), 0, 40);
+    $premier = $mois . '-01';
+    $dernier = date('Y-m-t', (int) strtotime($premier));
+    $debut = plus_jours($premier, 1 - (int) date('N', (int) strtotime($premier)));
+    $fin = plus_jours($dernier, 7 - (int) date('N', (int) strtotime($dernier)));
+    $lien = function (array $changer) use ($mois, $sujet, $qui): string {
+        $q = array_merge(['p' => 'publications', 'mois' => $mois, 'sujet' => $sujet, 'qui' => $qui], $changer);
+        return '?' . h(http_build_query(array_filter($q, 'strlen')));
+    };
+
+    $grille = publications_entre($debut, $fin);
+    $du_mois = array_values(array_filter($grille, function ($p) use ($mois) {
+        return mois_de($p['date']) === $mois;
+    }));
+    $visibles = array_filter($grille, function ($p) use ($sujet, $qui) {
+        return ($sujet === '' || $p['sujet'] === $sujet) && ($qui === '' || ($qui === '-' ? ($p['qui'] ?? '') === '' : ($p['qui'] ?? '') === $qui));
+    });
+    $par_jour = [];
+    foreach ($visibles as $p) {
+        $par_jour[$p['date']][] = $p;
+    }
+    $notes = [];
+    foreach (agenda_toutes() as $e) {
+        $d = (string) ($e['date'] ?? '');
+        if (date_valide($d) && $d >= $debut && $d <= $fin && isset(AGENDA_TYPES[$e['type'] ?? ''])) {
+            $notes[$d][] = $e;
+        }
+    }
+
+    // L'en-tête : le mois, la navigation, les filtres
+    $html = titre_page('Bureau · @aperawangers', 'On publie quoi ?') . messages_ok();
+    $html .= '<div class="large mois-tete"><h2>' . h(nom_du_mois($mois)) . '</h2><div class="mois-nav">'
+        . '<a class="rond" href="' . $lien(['mois' => date('Y-m', (int) strtotime($premier . ' -1 month'))]) . '" aria-label="Mois précédent">‹</a>'
+        . '<a class="rond" href="' . $lien(['mois' => date('Y-m', (int) strtotime($premier . ' +1 month'))]) . '" aria-label="Mois suivant">›</a>'
+        . '<a class="pilule" href="' . $lien(['mois' => mois_de($auj)]) . '">Ce mois-ci</a>'
+        . '<a class="pilule noire" href="?p=publication&amp;date=' . h($mois === mois_de($auj) ? $auj : $premier) . '">+ Une publication</a></div></div>';
+    $compte = function (callable $f) use ($du_mois): int {
+        return count(array_filter($du_mois, $f));
+    };
+    $puce = function (string $libelle, array $changer, bool $actif, int $n, string $classe = '') use ($lien): string {
+        return '<a href="' . $lien($changer) . '"' . ($actif ? ' aria-current="true"' : '') . ($classe !== '' ? ' class="' . $classe . '"' : '') . '>'
+            . ($classe !== '' ? '<i class="point"></i>' : '') . h($libelle) . ' <span class="n">' . $n . '</span></a>';
+    };
+    $f = $puce('Toutes', ['sujet' => '', 'qui' => ''], $sujet === '' && $qui === '', count($du_mois));
+    foreach (SUJETS_PUBLI as $k => $v) {
+        $n = $compte(function ($p) use ($k) {
+            return $p['sujet'] === $k;
+        });
+        if ($n > 0 || $sujet === $k) {
+            $f .= $puce($v, ['sujet' => $k, 'qui' => ''], $sujet === $k, $n, 's-' . $k);
+        }
+    }
+    $f .= '<span class="sep" aria-hidden="true"></span>';
+    foreach (array_merge(qui_publications(), ['-']) as $nom) {
+        $n = $compte(function ($p) use ($nom) {
+            return $nom === '-' ? ($p['qui'] ?? '') === '' : ($p['qui'] ?? '') === $nom;
+        });
+        if ($n > 0 || $qui === $nom) {
+            $f .= $puce($nom === '-' ? 'À répartir' : $nom, ['qui' => $nom, 'sujet' => ''], $qui === $nom, $n);
+        }
+    }
+    $html .= '<nav class="large filtres" aria-label="Filtrer les publications">' . $f . '</nav>';
+
+    // Le mois en une ligne : ses rendez-vous, et où on en est
+    $rdv = [];
+    foreach ($notes as $d => $liste) {
+        if (mois_de($d) === $mois) {
+            foreach ($liste as $e) {
+                $rdv[] = agenda_typo((string) $e['titre']) . ' le ' . (int) substr($d, 8, 2);
+            }
+        }
+    }
+    $statuts = [];
+    foreach (STATUTS_PUBLI as $k => $v) {
+        $n = $compte(function ($p) use ($k) {
+            return ($p['statut'] ?? 'a-faire') === $k;
+        });
+        if ($n > 0) {
+            $statuts[] = $n . ' ' . mb_strtolower($k === 'a-faire' ? 'à faire' : ($k === 'pret' ? ($n > 1 ? 'prêtes' : 'prête') : ($n > 1 ? 'publiées' : 'publiée')));
+        }
+    }
+    $html .= '<p class="large aide">' . h(ucfirst(AGENDA_MOIS[(int) substr($mois, 5, 2)])) . ' : '
+        . h($rdv ? implode(', ', $rdv) : 'pas de rendez-vous') . ' · ' . count($du_mois) . ' publication' . (count($du_mois) > 1 ? 's' : '')
+        . ($statuts ? ' (' . h(implode(', ', $statuts)) . ')' : '') . '</p>';
+
     $retard = publications_en_retard();
     if ($retard) {
-        $l = '';
-        foreach ($retard as $p) {
-            $l .= ligne_publication($p, 'publications', true);
+        $l = [];
+        foreach (array_slice($retard, 0, 6) as $p) {
+            $l[] = '<a href="?p=publication&amp;id=' . rawurlencode($p['id']) . '">' . h($p['titre']) . '</a> (' . h(date_courte($p['date'])) . ')';
         }
-        $html .= '<div class="panneau"><h2 class="en-retard">En retard · ' . count($retard) . '</h2><div>' . $l . '</div></div>';
+        $html .= '<div class="large alerte-publi" role="status"><p><b>' . count($retard) . ' publication' . (count($retard) > 1 ? 's' : '') . ' en retard.</b> '
+            . implode(', ', $l) . (count($retard) > 6 ? '…' : '') . '. Publie-la ou décale sa date.</p></div>';
     }
-    $par_mois = [];
-    foreach (publications_entre($auj, plus_jours($auj, 365)) as $p) {
-        $par_mois[substr($p['date'], 0, 7)][] = $p;
+    $html .= '<div class="large panneau astuce"><p><b>Rien à inventer.</b> Chaque apéro ajoute ses cinq publications tout seul, et le plan du workshop d’Eliya est posé. Clique sur une case pour l’idée, le visuel et la légende, puis passe-la en « Prêt » et en « Publié ».</p>'
+        . (STRATEGIE_INSTA !== '' ? '<a class="bouton vert" href="' . h(STRATEGIE_INSTA) . '" target="_blank" rel="noopener">La stratégie</a>' : '') . '</div>';
+
+    // La cal-grille, du lundi au dimanche
+    $g = '';
+    foreach (JOURS_COURTS as $j) {
+        $g .= '<div class="cal-sem">' . h($j) . '</div>';
     }
-    foreach ($par_mois as $mois => $liste) {
-        $l = '';
-        foreach ($liste as $p) {
-            $l .= ligne_publication($p, 'publications', true);
+    for ($d = $debut; $d <= $fin; $d = plus_jours($d, 1)) {
+        $dedans = '';
+        foreach ($notes[$d] ?? [] as $e) {
+            $dedans .= '<p class="cal-note">' . h(agenda_typo((string) $e['titre'])) . (($e['heure'] ?? '') !== '' ? ' · ' . h(agenda_heure((string) $e['heure'])) : '') . '</p>';
         }
-        $html .= '<div class="panneau"><h2>' . h(ucfirst(AGENDA_MOIS[(int) substr($mois, 5, 2)]) . ' ' . substr($mois, 0, 4)) . ' · ' . count($liste) . '</h2><div>' . $l . '</div></div>';
-    }
-    if (!$par_mois && !$retard) {
-        $html .= '<div class="panneau"><p class="aide">Rien de prévu pour l’instant.</p></div>';
-    }
-    $faits = array_reverse(array_values(array_filter(publications_entre(plus_jours($auj, -120), plus_jours($auj, -1)), function ($p) {
-        return ($p['statut'] ?? '') === 'publie';
-    })));
-    if ($faits) {
-        $l = '';
-        foreach ($faits as $p) {
-            $l .= ligne_publication($p, 'publications', false);
+        foreach ($par_jour[$d] ?? [] as $p) {
+            $dedans .= case_publication($p);
         }
-        $html .= '<details class="panneau"><summary><h2 style="display: inline">Déjà publié · ' . count($faits) . '</h2></summary><div>' . $l . '</div></details>';
+        $n = (int) date('N', (int) strtotime($d));
+        $classes = 'cal-jour' . (mois_de($d) !== $mois ? ' hors' : '') . ($d === $auj ? ' auj' : '') . ($dedans === '' ? ' vide' : '');
+        $g .= '<div class="' . $classes . '" data-date="' . $d . '"><div class="cal-tete"><span class="cal-num"><span class="cal-nom">' . h(JOURS_COURTS[$n]) . ' </span>' . (int) substr($d, 8, 2) . '</span>'
+            . '<a class="cal-plus" href="?p=publication&amp;date=' . $d . '" aria-label="Ajouter une publication le ' . h(date_courte($d)) . '">+</a></div>' . $dedans . '</div>';
+    }
+    $html .= '<div class="large cal-grille">' . $g . '</div>';
+    if (!$visibles) {
+        $html .= '<p class="large aide">Rien ce mois-ci' . ($sujet !== '' || $qui !== '' ? ' avec ce filtre' : '') . '.</p>';
     }
     page('Publications', $html, 'publications');
 }
@@ -277,17 +391,27 @@ function page_publication(array $p, array $erreurs = []): void
     foreach (qui_publications() as $n) {
         $qui[$n] = $n;
     }
-    $html = '<p class="mono"><a href="?p=publications">← Publications</a></p>' . titre_page('Publications', $nouveau ? 'Ajouter une publication' : 'Modifier la publication') . erreurs_html($erreurs) . '
+    $retour = '?p=publications&amp;mois=' . h(mois_de((string) $p['date']));
+    $html = '<p class="mono"><a href="' . $retour . '">← ' . h(nom_du_mois(mois_de((string) $p['date']))) . '</a></p>'
+        . titre_page('Publications', $nouveau ? 'Ajouter une publication' : (string) $p['titre']) . erreurs_html($erreurs);
+    if (!$nouveau) {
+        $statut = (string) $p['statut'];
+        $html .= '<form method="post" action="/espace/" class="panneau astuce"><input type="hidden" name="action" value="publication-maj"><input type="hidden" name="id" value="' . h((string) $p['id']) . '"><input type="hidden" name="qui" value="' . h((string) $p['qui']) . '">' . champ_jeton()
+            . '<p><b>' . h(ucfirst(agenda_date_longue((string) $p['date'], false))) . '</b> · ' . h(SUJETS_PUBLI[$p['sujet']] ?? '') . ' · ' . h(FORMATS_PUBLI[$p['format']] ?? '') . ' · ' . h($p['qui'] !== '' ? $p['qui'] : 'à répartir') . ' · <span class="mono">' . h(STATUTS_PUBLI[$statut] ?? '') . '</span></p>'
+            . '<div class="actions">' . ($statut === 'a-faire' ? '<button type="submit" name="statut" value="pret" class="bouton vert">Passer en prêt</button>' : '')
+            . ($statut !== 'publie' ? '<button type="submit" name="statut" value="publie" class="bouton">C’est publié</button>' : '<button type="submit" name="statut" value="a-faire" class="bouton">Pas publié</button>') . '</div></form>';
+    }
+    $html .= '
 <form method="post" action="/espace/" class="champs panneau">
 <input type="hidden" name="action" value="publication-enregistrer"><input type="hidden" name="id" value="' . h((string) ($p['id'] ?? '')) . '">' . champ_jeton() . '
 <div class="ligne">' . f_texte('date', 'Date', (string) $p['date'], 'date', 'required') . '
 <div><label for="format">Format</label><select id="format" name="format">' . $options(FORMATS_PUBLI, (string) $p['format']) . '</select></div>
 <div><label for="sujet">Sujet</label><select id="sujet" name="sujet">' . $options(SUJETS_PUBLI, (string) $p['sujet']) . '</select></div></div>
 ' . f_texte('titre', 'Ce qu’on publie', (string) $p['titre'], 'text', 'required maxlength="140"') . '
-<div><label for="idee">L’idée, le visuel, la légende</label><textarea id="idee" name="idee" maxlength="2000" rows="6">' . h((string) $p['idee']) . '</textarea></div>
+<div><label for="idee">L’idée, le visuel, la légende</label><textarea id="idee" name="idee" maxlength="2000" rows="7">' . h((string) $p['idee']) . '</textarea></div>
 <div class="ligne"><div><label for="qui">Qui s’en charge</label><select id="qui" name="qui">' . $options($qui, (string) $p['qui']) . '</select></div>
 <div><label for="statut">Où on en est</label><select id="statut" name="statut">' . $options(STATUTS_PUBLI, (string) $p['statut']) . '</select></div></div>
-<div class="boutons"><button type="submit" class="bouton plein">Enregistrer</button><a class="bouton" href="?p=publications">Annuler</a></div>
+<div class="boutons"><button type="submit" class="bouton plein">Enregistrer</button><a class="bouton" href="' . $retour . '">Annuler</a></div>
 </form>' . ($nouveau ? '' : '<form method="post" action="/espace/" class="panneau"><input type="hidden" name="action" value="publication-retirer"><input type="hidden" name="id" value="' . h((string) $p['id']) . '">' . champ_jeton() . '<button type="submit" class="bouton danger">Retirer cette publication</button></form>');
     page('Publication', $html, 'publications');
 }
@@ -296,14 +420,15 @@ function page_publication(array $p, array $erreurs = []): void
 function actions_publications(string $action): void
 {
     $id = champ('id', 80);
-    $retour = ($_POST['retour'] ?? '') === 'bureau' ? '/espace/?p=bureau' : '/espace/?p=publications';
     switch ($action) {
         case 'publication-maj':
             $qui = champ('qui', 40);
             $statut = (string) ($_POST['statut'] ?? '');
-            modifier_json('publications.json', function (array &$d) use ($id, $qui, $statut) {
+            $date = '';
+            modifier_json('publications.json', function (array &$d) use ($id, $qui, $statut, &$date) {
                 foreach ($d['liste'] ?? [] as $i => $p) {
                     if ($p['id'] === $id) {
+                        $date = (string) $p['date'];
                         $d['liste'][$i]['qui'] = $qui;
                         if (isset(STATUTS_PUBLI[$statut])) {
                             $d['liste'][$i]['statut'] = $statut;
@@ -311,7 +436,10 @@ function actions_publications(string $action): void
                     }
                 }
             });
-            aller($retour . '&ok=publication');
+            if ($date === '') {
+                aller('/espace/?p=publications&ok=introuvable');
+            }
+            aller(($_POST['retour'] ?? '') === 'bureau' ? '/espace/?p=bureau&ok=publication' : '/espace/?p=publications&mois=' . mois_de($date) . '&ok=publication');
             break;
 
         case 'publication-enregistrer':
@@ -340,17 +468,22 @@ function actions_publications(string $action): void
                 $p['id'] = nouvel_id('p');
                 $d['liste'][] = $p;
             });
-            aller('/espace/?p=publications&ok=publication');
+            aller('/espace/?p=publications&mois=' . mois_de($p['date']) . '&ok=publication');
             break;
 
         case 'publication-retirer':
-            modifier_json('publications.json', function (array &$d) use ($id) {
-                $d['liste'] = array_values(array_filter($d['liste'] ?? [], function ($p) use ($id) {
-                    return $p['id'] !== $id;
+            $date = '';
+            modifier_json('publications.json', function (array &$d) use ($id, &$date) {
+                $d['liste'] = array_values(array_filter($d['liste'] ?? [], function ($p) use ($id, &$date) {
+                    if ($p['id'] === $id) {
+                        $date = (string) $p['date'];
+                        return false;
+                    }
+                    return true;
                 }));
                 $d['retires'][] = $id;  // une publication de l'édition ou du plan ne revient pas
             });
-            aller('/espace/?p=publications&ok=publication-retiree');
+            aller('/espace/?p=publications' . ($date !== '' ? '&mois=' . mois_de($date) : '') . '&ok=publication-retiree');
             break;
     }
 }

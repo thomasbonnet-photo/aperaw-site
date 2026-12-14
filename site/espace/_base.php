@@ -1368,6 +1368,53 @@ h1 { font-family: "Anton", Impact, sans-serif; font-weight: 400; font-size: clam
 .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .actions form { margin: 0; }
 .actions-publi select { width: auto; min-width: 120px; }
+/* Le calendrier des publications, en mois */
+.vue:has(> .large) { max-width: 1320px; }
+.s-edition { --c: #E5484D; } .s-workshop { --c: #9DB82A; } .s-asso { --c: #141312; } .s-coulisses { --c: #A39E96; } .s-charte { --c: #E8A33D; }
+.mois-tete { display: flex; flex-wrap: wrap; gap: 12px 20px; justify-content: space-between; align-items: center; }
+.mois-tete h2 { font-family: "Anton", Impact, sans-serif; font-weight: 400; font-size: 34px; line-height: 1; text-transform: uppercase; }
+.mois-nav { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.rond { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--trait); background: var(--blanc); display: inline-grid; place-items: center; text-decoration: none; font-size: 22px; line-height: 1; }
+.pilule, .filtres a { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 18px; border: 1px solid var(--trait); border-radius: 999px; background: var(--blanc); text-decoration: none; font-weight: 600; font-size: 15px; }
+.rond:hover, .pilule:hover, .filtres a:hover { border-color: var(--noir); }
+.pilule.noire { background: var(--noir); border-color: var(--noir); color: var(--creme); }
+.filtres { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.filtres a[aria-current] { border: 2px solid var(--noir); padding: 7px 17px; }
+.filtres .n { background: #F3EAD0; border-radius: 999px; padding: 0 8px; font-size: 13px; font-weight: 600; }
+.filtres .point { width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
+.filtres .sep { width: 1px; height: 28px; background: var(--trait); margin: 0 6px; }
+.alerte-publi { padding: 14px 18px; border-left: 4px solid var(--rouge); background: #FBE7E7; }
+.astuce { display: flex; flex-wrap: wrap; gap: 14px 24px; justify-content: space-between; align-items: center; }
+.astuce p { flex: 1 1 420px; }
+.cal-grille { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); background: var(--blanc); border: 1px solid var(--trait); }
+.cal-grille .cal-sem { padding: 10px 12px; border-bottom: 1px solid var(--trait); border-right: 1px solid var(--trait); background: #FAF8F4; font-family: "IBM Plex Mono", monospace; font-size: 12px; font-weight: 500; letter-spacing: 2px; text-transform: uppercase; color: var(--gris); }
+.cal-jour { min-height: 150px; padding: 8px; border-right: 1px solid var(--trait); border-bottom: 1px solid var(--trait); display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.cal-grille > :nth-child(7n) { border-right: 0; }
+.cal-jour.hors { background: #F6F3EE; } .cal-jour.hors .cal-num { color: #A39E96; }
+.cal-tete { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.cal-num { font-weight: 600; font-size: 15px; padding: 0 2px; }
+.cal-jour.auj .cal-num { background: var(--rouge); color: var(--noir); border-radius: 999px; padding: 0 9px; }
+.cal-nom { display: none; }
+.cal-plus { width: 28px; height: 28px; border-radius: 50%; border: 1px dashed #C9C1B4; display: inline-grid; place-items: center; text-decoration: none; color: var(--gris); font-size: 17px; line-height: 1; }
+.cal-plus:hover { border-style: solid; border-color: var(--noir); color: var(--noir); }
+.cal-note { font-size: 12px; line-height: 1.35; color: var(--gris); border-left: 2px solid var(--trait); padding-left: 6px; }
+.cal-publi { display: flex; gap: 6px; align-items: flex-start; padding: 6px; border: 1px solid var(--trait); border-left: 4px solid var(--c); border-radius: 6px; background: var(--blanc); text-decoration: none; min-width: 0; }
+.cal-publi:hover { border-color: var(--noir); border-left-color: var(--c); }
+.cal-format { flex: none; width: 40px; height: 40px; border: 1px dashed #C9C1B4; border-radius: 3px; display: grid; place-items: center; font-family: "IBM Plex Mono", monospace; font-size: 8px; letter-spacing: .5px; text-transform: uppercase; color: var(--gris); background: #FAF8F4; }
+.cal-publi .cal-txt { min-width: 0; display: grid; line-height: 1.3; }
+.cal-publi b { font-size: 13px; font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: break-word; hyphens: auto; }
+.cal-publi .cal-txt > span { font-size: 12px; color: var(--gris); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-publi small { font-family: "IBM Plex Mono", monospace; font-size: 10px; font-weight: 500; letter-spacing: 1.5px; text-transform: uppercase; color: var(--gris); }
+.cal-publi.st-pret small { color: var(--vert-fonce); }
+.cal-publi.st-publie { opacity: .55; } .cal-publi.st-publie b { text-decoration: line-through; }
+.cal-publi.retard small { color: var(--rouge-fonce); }
+@media (max-width: 1180px) {
+  .cal-grille { display: block; }
+  .cal-grille .cal-sem, .cal-jour.hors, .cal-jour.vide { display: none; }
+  .cal-jour { min-height: 0; border-right: 0; padding: 12px; }
+  .cal-nom { display: inline; }
+  .cal-publi b { -webkit-line-clamp: 4; } .cal-publi .cal-txt > span { white-space: normal; }
+}
 .bouton, button.bouton { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 16px; border: 2px solid var(--noir); background: transparent; color: var(--noir); font-family: "IBM Plex Mono", monospace; font-size: 12px; font-weight: 500; letter-spacing: 2px; text-transform: uppercase; text-decoration: none; cursor: pointer; }
 .bouton:hover { background: var(--noir); color: var(--creme); }
 .bouton.plein { background: var(--rouge); border-color: var(--rouge); color: var(--noir); font-family: "Anton", Impact, sans-serif; font-size: 19px; letter-spacing: 1px; }

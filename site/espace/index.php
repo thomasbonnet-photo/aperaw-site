@@ -1119,6 +1119,8 @@ if ($bureau) {
                 if (!$p) {
                     aller('/espace/?p=publications&ok=introuvable');
                 }
+            } elseif (date_valide((string) ($_GET['date'] ?? ''))) {
+                $p = ['date' => (string) $_GET['date']];
             }
             page_publication($p);
             break;
