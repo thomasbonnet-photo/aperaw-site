@@ -51,8 +51,8 @@ Pour regarder sans serveur : `python3 source/build.py --apercu`, puis ouvrir `ap
 ### Les originaux dans le Drive
 
 - Le navigateur envoie chaque image en entier, avec une version allégée pour l’écran. L’original attend dans `aperaw-donnees/originaux/` (liste : `originaux.json`), puis part dans le Drive de l’asso : « Apé’RAW Photo › Originaux envoyés via le site › Prénom Nom · Apé’RAW du 13 janvier 2027 ». Une fois rangé, le serveur l’efface.
-- Le pont est un script Google (`outils/drive-originaux.gs`), déployé en application Web avec le compte de Thomas. Le site lui envoie un petit message ; le script récupère l’original par un lien signé (valable une heure) et le range. Ses réglages côté site : `aperaw-donnees/drive.json` (`url` du script, `cle` partagée ; jamais sur GitHub).
-- L’envoi se fait juste après la réponse quand le serveur le permet, et dans tous les cas à chaque passage de la surveillance (`/espace/?p=originaux`, tous les quarts d’heure). En cas d’échec : nouvel essai 5 min plus tard, puis 10, 20… Après 12 échecs, l’original reste sur le serveur et la surveillance passe au rouge.
+- Le pont est un script Google (`outils/drive-originaux.gs`), installé avec le compte de Thomas (projet « Apé'RAW · originaux vers le Drive » sur script.google.com). Tous les quarts d’heure, il demande au site ce qui attend (`POST /espace/?p=drive`, avec la clé), télécharge chaque original par un lien signé (valable une heure), le range, puis prévient le site, qui efface sa copie. Le script n’a pas d’adresse publique : le site ne l’appelle jamais. La clé est dans `aperaw-donnees/drive.json` (`cle`) et dans le script ; jamais sur GitHub.
+- Un original qui échoue est réessayé au passage suivant ; après 12 échecs, il reste sur le serveur et la surveillance passe au rouge. Si des originaux attendent depuis plus de 2 heures (le script ne passe plus), la surveillance alerte. Pour relancer le script : script.google.com › le projet › Déclencheurs (icône du réveil), ou exécuter de nouveau « installer ».
 
 ## Maintenance
 

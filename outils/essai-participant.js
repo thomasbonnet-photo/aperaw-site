@@ -21,18 +21,31 @@ for nom, w, h, o in [('telephone-12mp.jpg', 4032, 3024, 6), ('reflex-24mp.jpg', 
 " ${T}`);
 fs.mkdirSync(DONNEES); fs.mkdirSync(DRIVE);
 fs.writeFileSync(path.join(DONNEES, 'premiere-fois.txt'), 'cle-essai-tres-longue-123456');
-fs.writeFileSync(path.join(DONNEES, 'drive.json'), JSON.stringify({ url: 'https://script.google.com/essai', cle: 'cle-essai' }));
+fs.writeFileSync(path.join(DONNEES, 'drive.json'), JSON.stringify({ cle: 'cle-essai' }));
 const PORT = 8897, BASE = `http://127.0.0.1:${PORT}`;
 // Le lundi 11 janvier 2027 à 10 h : deux jours avant l'apéro du 13, le jour du mail aux participants.
 const php = spawn('php', ['-d', 'memory_limit=512M', '-d', 'upload_max_filesize=40M', '-d', 'post_max_size=210M',
   '-d', 'display_errors=0', '-d', 'log_errors=1', '-d', `error_log=${LOG}`, '-S', `127.0.0.1:${PORT}`, '-t', SITE],
   { env: { ...process.env, PHP_CLI_SERVER_WORKERS: '4', APERAW_DONNEES: DONNEES, APERAW_JOURNAL_MAILS: MAILS, APERAW_SITE: BASE,
-    APERAW_AUJOURDHUI: '2027-01-11', APERAW_MAINTENANT: '2027-01-11 10:00', APERAW_DRIVE_ESSAI: DRIVE }, stdio: 'ignore' });
+    APERAW_AUJOURDHUI: '2027-01-11', APERAW_MAINTENANT: '2027-01-11 10:00' }, stdio: 'ignore' });
 
 const attendre = ms => new Promise(r => setTimeout(r, ms));
 const mails = () => fs.existsSync(MAILS) ? fs.readFileSync(MAILS, 'utf8').split('-----\n').filter(Boolean) : [];
 const mailsPour = qui => mails().filter(m => m.startsWith('À : ' + qui));
 const sha = f => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+// Le script Google, comme outils/drive-originaux.gs : demander la liste, télécharger, ranger, prévenir le site.
+async function scriptGoogle(req, cle = 'cle-essai') {
+  const demander = async m => { const r = await req.post(`${BASE}/espace/?p=drive`, { data: { ...m, cle } }); return { code: r.status(), corps: await r.json() }; };
+  const l = await demander({ quoi: 'liste' });
+  if (l.code !== 200) return l;
+  for (const o of l.corps.originaux) {
+    const f = await req.get(o.url);
+    const dir = path.join(DRIVE, o.dossier); fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, o.nom), await f.body());
+    await demander({ quoi: 'fait', id: o.id, drive: 'essai-' + o.id });
+  }
+  return l;
+}
 let ok = 0, ko = 0;
 function verif(cond, quoi) { console.log((cond ? '  ✓ ' : '  ✗ ') + quoi); cond ? ok++ : ko++; }
 
@@ -120,9 +133,14 @@ async function creerParticipant(page, prenom, nom, email, insta) {
   const enAttente = fs.readdirSync(path.join(DONNEES, 'originaux'));
   verif(enAttente.length === 3, '3 originaux en attente sur le serveur');
 
-  console.log('== Les originaux partent dans le Drive (comme quand la surveillance passe)');
-  const r = await page.request.get(`${BASE}/espace/?p=originaux`);
-  const etat = await r.json();
+  console.log('== Le script Google passe et range les originaux dans le Drive');
+  const etatAvant = await (await page.request.get(`${BASE}/espace/?p=originaux`)).json();
+  verif(etatAvant.attente === 3 && !etatAvant.branche, 'avant son passage, la surveillance voit 3 en attente : ' + JSON.stringify(etatAvant));
+  const faux = await scriptGoogle(page.request, 'mauvaise-cle');
+  verif(faux.code === 403, 'avec une mauvaise clé, le site refuse (HTTP ' + faux.code + ')');
+  const passage = await scriptGoogle(page.request);
+  verif(passage.corps.originaux.length === 3, 'avec la bonne clé, le script reçoit 3 originaux à ranger');
+  const etat = await (await page.request.get(`${BASE}/espace/?p=originaux`)).json();
   verif(etat.attente === 0 && etat.bloques === 0 && etat.branche, 'plus rien en attente : ' + JSON.stringify(etat));
   const dossier = path.join(DRIVE, 'Julie Martin · Apé’RAW du 13 janvier 2027');
   const ranges = fs.existsSync(dossier) ? fs.readdirSync(dossier).sort() : [];
@@ -168,7 +186,10 @@ async function creerParticipant(page, prenom, nom, email, insta) {
   console.log('== Le bureau');
   await bureau.goto(`${BASE}/espace/?p=participants`);
   const pp = await bureau.textContent('main');
-  verif(pp.includes('Julie Martin · @julie.photo') && pp.includes('Veut adhérer') && pp.includes('Branché'), 'page Participants : Julie, « veut adhérer », Drive branché');
+  verif(pp.includes('Julie Martin · @julie.photo') && pp.includes('Veut adhérer') && pp.includes('Branché') && pp.includes('en attente'), 'page Participants : Julie, « veut adhérer », Drive branché, des originaux en attente');
+  await scriptGoogle(bureau.request);
+  await bureau.goto(`${BASE}/espace/?p=participants`);
+  verif(!(await bureau.textContent('main')).includes('en attente'), 'après un passage du script, plus rien en attente');
   verif((await bureau.locator('nav a[href="?p=participants"] .pastille').textContent()) === '1', 'le menu compte 1 demande');
   await bureau.goto(`${BASE}/espace/?p=partages`);
   const pi = await bureau.textContent('main');

@@ -11,7 +11,7 @@ const PARTICIPANT_MAX = 5;            // images sans lien entre elles, par apér
 const PARTICIPANT_SERIE_MAX = 20;     // si c'est annoncé comme une série
 const RAPPEL_JOURS_AVANT = 2;         // le mail avant l'apéro : le lundi pour un mercredi
 const ORIGINAL_MAX_OCTETS = 40 * 1024 * 1024;
-const ORIGINAL_ESSAIS_MAX = 12;       // après, l'original reste sur le serveur et le bureau le voit
+const ORIGINAL_ESSAIS_MAX = 12;       // échecs côté Google : après, l'original reste sur le serveur et le bureau le voit
 const DRIVE_DOSSIER = 'https://drive.google.com/drive/folders/1WiSRf6XEHsVbYZyUWNSZgogxw-6FGpyD';
 
 // ======================================================================
@@ -220,155 +220,112 @@ function original_servir(): void
     exit;
 }
 
-/** Le pont vers le Drive : l'adresse du script Google et sa clé (fichier drive.json, hors du site). */
-function drive_reglages(): array
+/** Le pont vers le Drive : la clé partagée avec le script Google (fichier drive.json, hors du site). */
+function drive_cle(): string
 {
-    $d = lire_json(fichier('drive.json'));
-    return (string) ($d['url'] ?? '') !== '' && (string) ($d['cle'] ?? '') !== '' ? $d : [];
+    return (string) (lire_json(fichier('drive.json'))['cle'] ?? '');
 }
 
-/** Envoie un message au script Google ; renvoie sa réponse (tableau), ou ['ok' => false, 'erreur' => …]. */
-function drive_appeler(array $message): array
+/** Le dernier passage du script Google (horodatage), ou 0. */
+function drive_dernier_passage(): int
 {
-    $r = drive_reglages();
-    if (!$r) {
-        return ['ok' => false, 'erreur' => 'Le Drive n’est pas encore branché.'];
-    }
-    $corps = json_encode($message + ['cle' => $r['cle']], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    $test = getenv('APERAW_DRIVE_ESSAI');  // pour les essais : un faux Drive, un dossier local
-    if ($test) {
-        return drive_faux($test, (array) json_decode((string) $corps, true));
-    }
-    if (function_exists('curl_init')) {
-        $c = curl_init((string) $r['url']);
-        curl_setopt_array($c, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $corps, CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
-            CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => true, CURLOPT_MAXREDIRS => 5, CURLOPT_CONNECTTIMEOUT => 15, CURLOPT_TIMEOUT => 150]);
-        $rep = curl_exec($c);
-        $code = (int) curl_getinfo($c, CURLINFO_HTTP_CODE);
-        $err = curl_error($c);
-        curl_close($c);
-    } else {
-        $ctx = stream_context_create(['http' => ['method' => 'POST', 'header' => "Content-Type: application/json\r\n", 'content' => $corps, 'timeout' => 150, 'ignore_errors' => true]]);
-        $rep = @file_get_contents((string) $r['url'], false, $ctx);
-        $code = 200;
-        $err = $rep === false ? 'connexion impossible' : '';
-    }
-    $d = is_string($rep) ? json_decode($rep, true) : null;
-    if (!is_array($d)) {
-        return ['ok' => false, 'erreur' => 'Réponse illisible du Drive' . ($err !== '' ? ' (' . $err . ')' : ' (HTTP ' . $code . ')')];
-    }
-    return $d;
+    $f = fichier('.drive-passage');
+    return is_file($f) ? (int) filemtime($f) : 0;
 }
 
-/** Le faux Drive des essais : il télécharge l'original par le lien signé et le range comme le vrai. */
-function drive_faux(string $dossier, array $m): array
+/** Branché : une clé, et le script est passé depuis moins d'une heure (il passe tous les quarts d'heure). */
+function drive_branche(): bool
 {
-    if (!empty($m['test'])) {
-        return ['ok' => true, 'test' => true];
-    }
-    $contenu = @file_get_contents((string) $m['url']);
-    if ($contenu === false) {
-        return ['ok' => false, 'erreur' => 'téléchargement impossible'];
-    }
-    $dir = $dossier . '/' . $m['dossier'];
-    @mkdir($dir, 0700, true);
-    file_put_contents($dir . '/' . $m['nom'], $contenu);
-    return ['ok' => true, 'id' => 'essai-' . $m['id']];
+    return drive_cle() !== '' && drive_dernier_passage() > time() - 3600;
 }
 
 /**
- * Envoie au Drive les originaux en attente, l'un après l'autre, pendant $secondes au plus.
- * Un seul envoi à la fois (verrou) ; en cas d'échec, on réessaie plus tard (5 min, 10, 20… jusqu'à 6 h).
+ * Ce que le script Google demande au site, tous les quarts d'heure (POST, JSON, avec la clé) :
+ * - « liste » : les originaux qui attendent, avec pour chacun un lien signé pour le télécharger ;
+ * - « fait » : un original est rangé dans le Drive (le serveur l'efface), ou n'a pas pu l'être.
+ * Le site n'appelle jamais Google : c'est le script, au nom de Thomas, qui vient chercher.
  */
-function originaux_envoyer(int $secondes): void
+function drive_repondre(): void
 {
-    if (!drive_reglages() || !is_file(fichier('originaux.json'))) {
-        return;
+    if (trop_d_essais('drive', 20)) {
+        http_response_code(429);
+        repondre_json(['ok' => false, 'erreur' => 'trop d’essais']);
     }
-    $verrou = @fopen(fichier('.verrou-originaux'), 'c');
-    if (!$verrou || !flock($verrou, LOCK_EX | LOCK_NB)) {
-        return;
+    $m = json_decode((string) file_get_contents('php://input'), true);
+    $cle = drive_cle();
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !is_array($m) || $cle === '' || !hash_equals($cle, (string) ($m['cle'] ?? ''))) {
+        noter_essai('drive');
+        http_response_code(403);
+        repondre_json(['ok' => false, 'erreur' => 'clé refusée']);
     }
-    $fin = time() + $secondes;
-    try {
+    touch(fichier('.drive-passage'));
+    if (($m['quoi'] ?? '') === 'liste') {
+        $liste = [];
         foreach (originaux() as $o) {
-            if (time() >= $fin) {
-                break;
-            }
-            if ($o['statut'] !== 'attente' || (int) $o['prochain'] > time() || !is_file(chemin_original($o))) {
-                continue;
-            }
-            $r = drive_appeler(['action' => 'ranger', 'id' => $o['id'], 'url' => original_lien($o), 'dossier' => $o['dossier'],
-                'nom' => $o['nom'], 'taille' => $o['taille'], 'credit' => $o['credit']]);
-            $ok = !empty($r['ok']) && !empty($r['id']);
-            modifier_json('originaux.json', function (array &$d) use ($o, $ok, $r) {
-                foreach ($d['liste'] ?? [] as $i => $x) {
-                    if ($x['id'] !== $o['id']) {
-                        continue;
-                    }
-                    if ($ok) {
-                        $d['liste'][$i] = array_merge($x, ['statut' => 'envoye', 'drive' => (string) $r['id'], 'envoye_le' => date('c')]);
-                        unset($d['liste'][$i]['erreur']);
-                    } else {
-                        $n = (int) $x['essais'] + 1;
-                        $d['liste'][$i] = array_merge($x, ['essais' => $n, 'erreur' => mb_substr((string) ($r['erreur'] ?? 'inconnue'), 0, 200),
-                            'prochain' => time() + min(6 * 3600, 300 * 2 ** ($n - 1)), 'statut' => $n >= ORIGINAL_ESSAIS_MAX ? 'bloque' : 'attente']);
-                    }
-                }
-            });
-            if ($ok) {
-                unlink(chemin_original($o));
-            } else {
-                journal_noter_si_possible('Drive : ' . $o['nom'] . ' pas parti (' . ($r['erreur'] ?? 'inconnue') . ')');
+            if ($o['statut'] === 'attente' && is_file(chemin_original($o)) && count($liste) < 10) {
+                $liste[] = ['id' => $o['id'], 'url' => original_lien($o), 'dossier' => $o['dossier'], 'nom' => $o['nom'], 'taille' => $o['taille'], 'credit' => $o['credit']];
             }
         }
-        // On ne garde la trace des originaux partis que trois mois.
-        modifier_json('originaux.json', function (array &$d) {
-            $limite = date('c', strtotime('-90 days'));
-            $d['liste'] = array_values(array_filter($d['liste'] ?? [], function ($x) use ($limite) {
-                return $x['statut'] !== 'envoye' || (string) ($x['envoye_le'] ?? '') > $limite;
-            }));
+        repondre_json(['ok' => true, 'originaux' => $liste]);
+    }
+    if (($m['quoi'] ?? '') === 'fait') {
+        $id = (string) ($m['id'] ?? '');
+        $drive = (string) ($m['drive'] ?? '');
+        $erreur = mb_substr((string) ($m['erreur'] ?? ''), 0, 200);
+        $o = modifier_json('originaux.json', function (array &$d) use ($id, $drive, $erreur) {
+            foreach ($d['liste'] ?? [] as $i => $x) {
+                if ($x['id'] !== $id || $x['statut'] === 'envoye') {
+                    continue;
+                }
+                if ($drive !== '') {
+                    $d['liste'][$i] = array_merge($x, ['statut' => 'envoye', 'drive' => $drive, 'envoye_le' => date('c')]);
+                    unset($d['liste'][$i]['erreur']);
+                } else {
+                    $n = (int) $x['essais'] + 1;
+                    $d['liste'][$i] = array_merge($x, ['essais' => $n, 'erreur' => $erreur !== '' ? $erreur : 'inconnue', 'statut' => $n >= ORIGINAL_ESSAIS_MAX ? 'bloque' : 'attente']);
+                }
+                // On ne garde la trace des originaux partis que trois mois.
+                $limite = date('c', strtotime('-90 days'));
+                $d['liste'] = array_values(array_filter($d['liste'], function ($y) use ($limite) {
+                    return $y['statut'] !== 'envoye' || (string) ($y['envoye_le'] ?? '') > $limite;
+                }));
+                return $x;
+            }
+            return null;
         });
-    } finally {
-        flock($verrou, LOCK_UN);
-        fclose($verrou);
+        if ($o && $drive !== '' && is_file(chemin_original($o))) {
+            unlink(chemin_original($o));
+        }
+        if ($o && $drive === '') {
+            journal_noter_si_possible('Drive : ' . $o['nom'] . ' pas rangé (' . ($erreur !== '' ? $erreur : 'inconnue') . ')');
+        }
+        repondre_json(['ok' => (bool) $o]);
     }
+    repondre_json(['ok' => false, 'erreur' => 'demande inconnue']);
 }
 
-/** Fait le travail après avoir répondu au visiteur, quand le serveur le permet ; sinon, tout de suite si $sinon. */
-function apres_reponse(callable $f, bool $sinon): void
+/** L'état des originaux, pour la surveillance : rien de personnel, des nombres. */
+function originaux_etat(): array
 {
-    if (function_exists('fastcgi_finish_request')) {
-        fastcgi_finish_request();
-    } elseif (function_exists('litespeed_finish_request')) {
-        litespeed_finish_request();
-    } elseif (!$sinon) {
-        return;
+    $l = originaux();
+    $plus_vieux = '';
+    foreach ($l as $o) {
+        if ($o['statut'] === 'attente' && ($plus_vieux === '' || $o['le'] < $plus_vieux)) {
+            $plus_vieux = $o['le'];
+        }
     }
-    ignore_user_abort(true);
-    @set_time_limit(300);
-    $f();
-}
-
-/** À chaque visite de l'espace (la surveillance en fait une tous les quarts d'heure) : relancer la file, au plus toutes les 5 minutes. */
-function originaux_relancer(): void
-{
-    if (!drive_reglages() || !is_file(fichier('originaux.json'))) {
-        return;
-    }
-    $attente = array_filter(originaux(), function ($o) {
-        return $o['statut'] === 'attente' && (int) $o['prochain'] <= time();
-    });
-    $dernier = fichier('.originaux-relance');
-    if (!$attente || (is_file($dernier) && filemtime($dernier) > time() - 300)) {
-        return;
-    }
-    touch($dernier);
-    register_shutdown_function(function () {
-        apres_reponse(function () {
-            originaux_envoyer(240);
-        }, false);
-    });
+    $passage = drive_dernier_passage();
+    return [
+        'branche' => drive_branche(),
+        'attente' => count(array_filter($l, function ($o) {
+            return $o['statut'] === 'attente';
+        })),
+        'attente_heures' => $plus_vieux === '' ? 0 : (int) floor((time() - strtotime($plus_vieux)) / 3600),
+        'bloques' => count(array_filter($l, function ($o) {
+            return $o['statut'] === 'bloque';
+        })),
+        'passage_minutes' => $passage ? (int) floor((time() - $passage) / 60) : -1,
+    ];
 }
 
 // ======================================================================
@@ -467,11 +424,6 @@ function actions_participant(array $moi, string $action): void
             }
             if ($n > 0) {
                 mail_images_recues($moi, $e, $n);
-                register_shutdown_function(function () {
-                    apres_reponse(function () {
-                        originaux_envoyer(240);
-                    }, false);
-                });
             }
             aller('/espace/?p=partage&ok=' . ($n === 0 && $resultat === 'participant-images' ? 'participant-partiel' : $resultat) . '&n=' . $n);
             break;
@@ -481,11 +433,6 @@ function actions_participant(array $moi, string $action): void
             if ($n > 0) {
                 mail_images_recues($moi, $e, $n);
             }
-            register_shutdown_function(function () {
-                apres_reponse(function () {
-                    originaux_envoyer(240);
-                }, false);
-            });
             repondre_json(['ok' => true]);
             break;
 
@@ -842,7 +789,7 @@ function page_participants(): void
         return $o['statut'] === 'envoye';
     }));
     $html .= '<div class="panneau"><h2>Les originaux dans le Drive</h2>'
-        . (drive_reglages() ? '<p><span class="tag vert">Branché</span>' . $partis . ' parti' . ($partis > 1 ? 's' : '') . ' ces trois derniers mois' . ($attente ? ', ' . $attente . ' en attente' : '') . '.</p>'
+        . (drive_branche() ? '<p><span class="tag vert">Branché</span>' . $partis . ' rangé' . ($partis > 1 ? 's' : '') . ' ces trois derniers mois' . ($attente ? ', ' . $attente . ' en attente (le script passe tous les quarts d’heure)' : '') . '.</p>'
             : '<p><span class="tag rouge">Pas encore branché</span>' . ($attente ? $attente . ' original' . ($attente > 1 ? 'aux attendent' : ' attend') . ' sur le serveur ; ils partiront dès que le Drive sera branché.' : 'Les originaux attendront sur le serveur.') . '</p>')
         . ($bloques ? bandeau(count($bloques) . ' original' . (count($bloques) > 1 ? 'aux ne partent' : ' ne part') . ' pas : « ' . h((string) $bloques[0]['erreur']) . ' ». Ils restent sur le serveur, dans aperaw-donnees/originaux.', true) : '')
         . '<p><a class="bouton" href="' . DRIVE_DOSSIER . '" target="_blank" rel="noopener">Ouvrir le dossier du Drive</a></p></div>';

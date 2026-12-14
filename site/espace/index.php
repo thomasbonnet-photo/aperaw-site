@@ -23,23 +23,17 @@ $p = (string) ($_GET['p'] ?? '');
 entretien_quotidien();
 rappels_participants();
 
-// Les originaux des participants, pour le script Google qui les range dans le Drive (lien signé, sans compte).
+// Les originaux des participants : le script Google vient les chercher (avec la clé), puis les télécharge par un lien signé.
+if ($p === 'drive') {
+    drive_repondre();
+}
 if ($p === 'original') {
     original_servir();
 }
-// La surveillance (GitHub, tous les quarts d'heure) passe ici : on envoie au Drive ce qui attend.
+// Pour la surveillance (GitHub, tous les quarts d'heure) : où en sont les originaux, en nombres.
 if ($p === 'originaux') {
-    originaux_envoyer(150);
-    $l = originaux();
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['branche' => (bool) drive_reglages(), 'attente' => count(array_filter($l, function ($o) {
-        return $o['statut'] === 'attente';
-    })), 'bloques' => count(array_filter($l, function ($o) {
-        return $o['statut'] === 'bloque';
-    }))]);
-    exit;
+    repondre_json(originaux_etat());
 }
-originaux_relancer();
 
 /** Les fichiers envoyés sous un même nom (name="images[]"), un par un. */
 function fichiers_envoyes(string $cle): array

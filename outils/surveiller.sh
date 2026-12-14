@@ -52,18 +52,17 @@ else
   note rate "Santé du serveur" "HTTP $sortie $(tr -d '\n' < /tmp/aperaw-sante 2>/dev/null | head -c 300 | sed 's/|/\//g')"
 fi
 
-# Les originaux des participants : on pousse vers le Drive ce qui attend (au plus 2 min 30)
-sortie=$(curl -sS --max-time 200 -o /tmp/aperaw-originaux -w '%{http_code}' "$BASE/espace/?p=originaux" 2>&1)
-if [ "$sortie" = "200" ] && grep -q '"bloques":0' /tmp/aperaw-originaux; then
-  if grep -q '"branche":false' /tmp/aperaw-originaux && ! grep -q '"attente":0' /tmp/aperaw-originaux; then
-    note alerte "Originaux vers le Drive" "Drive pas branché : $(cat /tmp/aperaw-originaux)"
-  else
-    note ok "Originaux vers le Drive" "$(cat /tmp/aperaw-originaux)"
-  fi
-elif [ "$sortie" = "200" ]; then
-  note rate "Originaux vers le Drive" "des originaux ne partent pas : $(cat /tmp/aperaw-originaux) (voir Participants dans l’espace du bureau)"
-else
+# Les originaux des participants : le script Google les range dans le Drive tous les quarts d'heure
+sortie=$(curl -sS --max-time 30 -o /tmp/aperaw-originaux -w '%{http_code}' "$BASE/espace/?p=originaux" 2>&1)
+etat=$(cat /tmp/aperaw-originaux 2>/dev/null)
+if [ "$sortie" != "200" ]; then
   note alerte "Originaux vers le Drive" "HTTP $sortie"
+elif ! echo "$etat" | grep -q '"bloques":0'; then
+  note rate "Originaux vers le Drive" "des originaux ne partent pas : $etat (voir Participants dans l’espace du bureau)"
+elif echo "$etat" | grep -q '"attente_heures":[2-9]\|"attente_heures":[1-9][0-9]'; then
+  note alerte "Originaux vers le Drive" "des originaux attendent depuis plus de 2 h : le script Google ne passe plus ? $etat"
+else
+  note ok "Originaux vers le Drive" "$etat"
 fi
 
 # Le site en ligne seulement : redirection vers https et certificat
