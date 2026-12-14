@@ -103,6 +103,7 @@ def pied():
 <a href="{lien('rejoindre')}">Rejoindre le WhatsApp</a>
 <a href="{lien('contact')}">Contact et FAQ</a>
 <a href="{racine('espace/')}">Espace membre</a>
+<a href="{racine('espace/')}?p=participer">Envoyer tes images</a>
 </nav>
 <div class="col large" style="gap: 12px">
 <p class="titre" style="margin: 0">La lettre du mois</p>

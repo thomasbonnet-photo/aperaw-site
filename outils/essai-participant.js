@@ -110,9 +110,13 @@ async function creerParticipant(page, prenom, nom, email, insta) {
   await page.goto(`${BASE}/espace/`); await page.goto(`${BASE}/espace/`);
   verif(mailsPour('julie@exemple.fr').filter(m => m.includes('Le prochain Apé’RAW')).length === 1, 'il ne part qu’une fois');
 
-  console.log('== Envoyer ses images : 5 au plus');
+  console.log('== Ses photos d’une soirée : 5 au plus, originaux gardés');
   await page.goto(`${BASE}/espace/?p=partage`);
   verif((await page.textContent('main')).includes('Julie Martin · @julie.photo'), 'la page dit le crédit : « Julie Martin · @julie.photo »');
+  verif(await page.locator('#envoi-participant').getAttribute('data-usage') === 'travail', 'par défaut, c’est son travail pour le tour de table');
+  await page.check('input[name=usage][value=soiree]');
+  await Promise.all([page.waitForNavigation(), page.click('form:has(input[value="participant-infos"]) button[type=submit]')]);
+  verif(await page.locator('#envoi-participant').getAttribute('data-usage') === 'soiree', 'elle choisit « mes photos d’une soirée »');
   await page.setInputFiles('#images', [1, 2, 3, 4, 5, 6].map(i => path.join(T, `petite-${i}.jpg`)));
   await page.click('#envoi-participant button[type=submit]');
   verif((await page.textContent('#etat-envoi')).includes('encore en envoyer 5'), 'à 6 images, le navigateur dit « tu peux encore en envoyer 5 »');
@@ -121,12 +125,12 @@ async function creerParticipant(page, prenom, nom, email, insta) {
   const etats = new Set();
   const suivi = setInterval(async () => { try { etats.add(await page.textContent('#etat-envoi')); } catch (e) {} }, 150);
   const t0 = Date.now();
-  await Promise.all([page.waitForURL(/ok=participant/, { timeout: 180000 }), page.click('#envoi-participant button[type=submit]')]);
+  await Promise.all([page.waitForURL(/ok=participant-(images|partiel)/, { timeout: 180000 }), page.click('#envoi-participant button[type=submit]')]);
   clearInterval(suivi);
   verif(page.url().includes('ok=participant-images&n=3'), `3 photos lourdes (12, 24, 45 Mpx) envoyées en ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   console.log('    messages vus : ' + [...etats].filter(Boolean).slice(0, 8).join(' | '));
   const recu = mailsPour('julie@exemple.fr').filter(m => m.includes('Tes images sont bien arrivées')).pop() || '';
-  verif(recu.includes('Tes 3 images sont bien arrivées') && recu.includes('mercredi 13 janvier 2027') && recu.includes('Julie Martin · @julie.photo'), 'mail « bien reçu » : 3 images, l’apéro du 13 janvier 2027, le crédit');
+  verif(recu.includes('Tes 3 images sont bien arrivées') && recu.includes('mercredi 13 janvier 2027') && recu.includes('Julie Martin · @julie.photo') && recu.includes('archives de l’asso'), 'mail « bien reçu » : 3 images, l’apéro du 13 janvier 2027, le crédit, les archives');
   const eid = 'apero-2027-01';
   const versions = fs.readdirSync(path.join(DONNEES, 'partages', eid)).filter(f => f.endsWith('.jpg'));
   verif(versions.length === 3, '3 versions allégées pour l’écran de l’apéro du 13 janvier');
@@ -167,6 +171,10 @@ async function creerParticipant(page, prenom, nom, email, insta) {
   verif(page.url().includes('ok=serie-trop'), 'à 9 images, on ne peut pas repasser à « images différentes »');
   await Promise.all([page.waitForNavigation(), page.locator('.vignette button', { hasText: 'Retirer' }).first().click()]);
   verif((await page.textContent('main')).includes('Mes images · 8 sur 20'), 'retirer une image : « 8 sur 20 »');
+  await page.evaluate(() => document.querySelectorAll('input[name=usage]').forEach(i => { i.disabled = false; }));
+  await page.check('input[name=usage][value=travail]');
+  await Promise.all([page.waitForNavigation(), page.click('form:has(input[value="participant-infos"]) button[type=submit]')]);
+  verif(page.url().includes('ok=usage-fige'), 'avec des images déjà envoyées, on ne change pas ce qu’on montre');
 
   console.log('== Sans le script (vieux navigateur)');
   const ctx2 = await nav.newContext({ javaScriptEnabled: false, storageState: await ctx.storageState() });
@@ -210,8 +218,16 @@ async function creerParticipant(page, prenom, nom, email, insta) {
   const p3 = await ctx3.newPage();
   await creerParticipant(p3, 'Paul', 'Durand', 'paul@exemple.fr', '');
   await p3.goto(`${BASE}/espace/?p=partage`);
-  await p3.setInputFiles('#images', [path.join(T, 'petite-1.jpg')]);
+  const originauxAvant = fs.readdirSync(path.join(DONNEES, 'originaux')).length;
+  await p3.setInputFiles('#images', [path.join(T, 'reflex-24mp.jpg')]);
+  const envoyes = [];
+  p3.on('request', r => { if (r.method() === 'POST') envoyes.push(r.headerValue('content-length').then(v => parseInt(v || '0', 10))); });
   await Promise.all([p3.waitForURL(/ok=participant-(images|partiel)/, { timeout: 60000 }), p3.click('#envoi-participant button[type=submit]')]);
+  verif(p3.url().includes('ok=participant-images&n=1'), 'Paul présente son travail : l’image est arrivée');
+  const tailles = await Promise.all(envoyes), plusGros = Math.max(0, ...tailles);
+  verif(plusGros > 100 * 1024 && plusGros < 5 * 1024 * 1024, `seule la version allégée est partie (${(plusGros / 1048576).toFixed(1)} Mo au lieu de ${(fs.statSync(path.join(T, 'reflex-24mp.jpg')).size / 1048576).toFixed(1)})`);
+  verif(fs.readdirSync(path.join(DONNEES, 'originaux')).length === originauxAvant, 'aucun original gardé pour son travail');
+  verif((mailsPour('paul@exemple.fr').pop() || '').includes('l’asso ne garde rien'), 'son mail dit que l’asso ne garde rien');
   await bureau.goto(`${BASE}/espace/?p=participants`);
   await bureau.click('.ligne-carte:has-text("Paul Durand") a:has-text("Fermer le compte")');
   await Promise.all([bureau.waitForNavigation(), bureau.click('button:has-text("Oui, fermer")')]);
@@ -220,6 +236,17 @@ async function creerParticipant(page, prenom, nom, email, insta) {
   await p3.goto(`${BASE}/espace/`);
   verif((await p3.textContent('body')).includes('Mot de passe oublié'), 'Paul ne peut plus entrer');
   await ctx3.close();
+
+  console.log('== Les membres aussi : 5 images, ou une série de 20');
+  await bureau.goto(`${BASE}/espace/?p=partage`);
+  verif((await bureau.textContent('main')).includes('Mes images · 0 sur 5'), 'Thomas, membre : « 0 sur 5 »');
+  await bureau.check('input[name=genre][value=serie]'); await bureau.check('input[name=niveau][value="2"]');
+  await bureau.fill('#texte', 'Portraits de la RAW’clette');
+  await Promise.all([bureau.waitForNavigation(), bureau.click('form:has(input[value="partage-infos"]) button[type=submit]')]);
+  verif((await bureau.textContent('main')).includes('Mes images · 0 sur 20'), 'annoncée comme série : « 0 sur 20 »');
+  await bureau.setInputFiles('#images', [1, 2, 3, 4, 5, 6].map(i => path.join(T, `petite-${i}.jpg`)));
+  await Promise.all([bureau.waitForURL(/ok=images/, { timeout: 120000 }), bureau.click('#envoi-images button[type=submit]')]);
+  verif((await bureau.textContent('main')).includes('Mes images · 6 sur 20'), '6 images envoyées : « 6 sur 20 »');
 
   console.log('== Après midi le jour de l’apéro, les images vont au suivant');
   const out = execSync(`php -r 'require "${SITE}/espace/_base.php"; require "${SITE}/espace/_participant.php"; $e = apero_pour_participant(); echo $e["date"];'`,

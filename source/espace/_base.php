@@ -10,7 +10,8 @@ const DUREE_MAX = 12 * 3600;              // et dans tous les cas 12 heures apr�
 const ESSAIS_MAX = 8;                     // essais ratés par quart d'heure et par adresse
 const EXPEDITEUR = 'contact@aperawangers.fr';
 const VALIDITE_LIEN = 60 * 60 * 24 * 14;  // un lien d'invitation ou de mot de passe vaut 14 jours
-const PARTAGE_MAX = 5;                    // images par membre et par apéro
+const PARTAGE_MAX = 5;                    // images par personne et par apéro, sans lien entre elles
+const PARTAGE_SERIE_MAX = 20;             // ou une série annoncée, avec un titre
 const PARTAGE_GARDE_JOURS = 30;           // les images partagées sont effacées un mois après l'apéro
 const FONCTIONS = [                       // la fonction de chaque membre du bureau, affichée partout
     'president' => 'Président', 'presidente' => 'Présidente',
@@ -717,6 +718,27 @@ function images_partagees(string $eid): array
         $par[$mid] = array_keys($liste);
     }
     return $par;
+}
+
+/**
+ * Ce que quelqu'un a dit de son envoi pour un apéro : série ou images sans lien, titre, niveau de retour,
+ * et pour un participant, l'usage : son travail (montré à l'écran, rien n'est gardé) ou des photos d'une soirée (originaux au Drive).
+ */
+function envoi_partage(string $eid, string $mid): array
+{
+    $info = infos_partage($eid)[$mid] ?? [];
+    return [
+        'serie' => !empty($info['serie']),
+        'titre' => (string) ($info['texte'] ?? ''),
+        'niveau' => (string) ($info['niveau'] ?? ''),
+        'usage' => ($info['usage'] ?? '') === 'soiree' ? 'soiree' : 'travail',
+    ];
+}
+
+/** 5 images au plus, ou 20 pour une série annoncée. */
+function max_images(array $envoi): int
+{
+    return $envoi['serie'] ? PARTAGE_SERIE_MAX : PARTAGE_MAX;
 }
 
 /** Efface les images partagées un mois après l'apéro. */

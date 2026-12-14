@@ -232,7 +232,7 @@ if (!$moi) {
                 });
                 $lien = creer_lien($id, 'invitation');
                 envoyer_mail($email, 'Ton compte participant Apé’RAW', "Bonjour $prenom,\n\nTon compte participant est prêt. Choisis ton mot de passe pour y entrer (lien valable 14 jours) :\n$lien\n\n"
-                    . 'Ensuite, tu pourras envoyer tes images : jusqu’à ' . PARTICIPANT_MAX . ' par apéro, ou ' . PARTICIPANT_SERIE_MAX . ' pour une série. Elles passeront à l’écran du prochain Apé’RAW, créditées à ton nom.'
+                    . 'Ensuite, tu pourras envoyer tes images pour le prochain Apé’RAW : ton travail pour le tour de table, ou tes photos d’une soirée. ' . PARTAGE_MAX . ' images au plus, ou une série de ' . PARTAGE_SERIE_MAX . '. Elles passeront à l’écran, créditées à ton nom.'
                     . "\n\nSi ce n’est pas toi, ignore ce message : le compte s’effacera tout seul.\n\n" . signature_bureau());
                 aller('/espace/?p=participer&envoyee=1');
                 break;
@@ -425,9 +425,10 @@ if ($methode === 'POST') {
             }
             $eid = (string) $e['id'];
             $deja = count(images_partagees($eid)[$moi['id']] ?? []);
+            $max = max_images(envoi_partage($eid, (string) $moi['id']));
             $resultat = 'images';
             foreach (fichiers_envoyes('images') as $f) {
-                if ($deja >= PARTAGE_MAX) {
+                if ($deja >= $max) {
                     $resultat = 'trop';
                     break;
                 }
@@ -462,13 +463,20 @@ if ($methode === 'POST') {
             }
             $niveau = (string) ($_POST['niveau'] ?? '');
             $texte = texte_long('texte', 300);
+            $serie = ($_POST['genre'] ?? '') === 'serie';
             if (!isset(NIVEAUX_RETOUR[$niveau])) {
                 aller('/espace/?p=partage&ok=niveau');
             }
+            if ($serie && $texte === '') {
+                aller('/espace/?p=partage&ok=serie-titre');
+            }
             $eid = (string) $e['id'];
+            if (!$serie && count(images_partagees($eid)[$moi['id']] ?? []) > PARTAGE_MAX) {
+                aller('/espace/?p=partage&ok=serie-trop');
+            }
             creer_dossier(dossier_partage($eid));
-            modifier_json('partages/' . $eid . '/infos.json', function (array &$d) use ($moi, $niveau, $texte) {
-                $d[$moi['id']] = ['niveau' => $niveau, 'texte' => $texte, 'le' => date('c')];
+            modifier_json('partages/' . $eid . '/infos.json', function (array &$d) use ($moi, $niveau, $texte, $serie) {
+                $d[$moi['id']] = ['niveau' => $niveau, 'texte' => $texte, 'serie' => $serie, 'le' => date('c')];
             });
             aller('/espace/?p=partage&ok=infos');
             break;

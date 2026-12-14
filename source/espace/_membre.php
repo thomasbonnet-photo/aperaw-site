@@ -111,7 +111,8 @@ function messages_ok(): string
         'presences' => 'Les présents sont notés.',
         'images-erreur' => 'Une image n’a pas pu être lue (JPG, PNG ou WebP, 40 Mo au plus) ; les autres sont arrivées.',
         'partage-ferme' => 'Le partage est fermé : il ferme à midi, le jour de l’apéro.',
-        'trop' => 'Tu as déjà ' . PARTAGE_MAX . ' images pour cet apéro : retires-en une pour en mettre une autre.',
+        'trop' => 'Tu as atteint le maximum pour cet apéro : retires-en une pour en mettre une autre, ou annonce une série (jusqu’à ' . PARTAGE_SERIE_MAX . ').',
+        'usage-fige' => 'Tu as déjà des images pour cet apéro : retire-les d’abord pour changer ce que tu montres.',
         'accepte' => 'Demande acceptée : le nouveau membre a reçu son lien par mail.',
         'refuse' => 'Demande refusée et effacée.',
         'invite' => 'Invitation envoyée par mail.',
@@ -138,7 +139,7 @@ function messages_ok(): string
         'participant-trop' => 'Tu as atteint le maximum pour cet apéro : retires-en une pour en mettre une autre.',
         'participant-infos' => 'C’est noté pour ton envoi.',
         'serie-titre' => 'Une série a besoin d’un titre.',
-        'serie-trop' => 'Tu as déjà plus de ' . PARTICIPANT_MAX . ' images : retires-en avant de quitter la série.',
+        'serie-trop' => 'Tu as déjà plus de ' . PARTAGE_MAX . ' images : retires-en avant de quitter la série.',
         'adhesion-demandee' => 'C’est demandé : le bureau va passer ton compte en membre et te dira comment régler la cotisation.',
         'participant-membre' => 'C’est fait : son compte est maintenant celui d’un membre, et il a reçu un mail.',
         'participant-ferme' => 'Le compte est fermé.',
@@ -159,7 +160,7 @@ function messages_ok(): string
     if (!isset($messages[$ok])) {
         return '';
     }
-    return bandeau(h($messages[$ok]), in_array($ok, ['introuvable', 'passe', 'interdit', 'dernier', 'complet', 'ferme', 'mail', 'trop', 'participant-partiel', 'participant-trop', 'serie-titre', 'serie-trop'], true));
+    return bandeau(h($messages[$ok]), in_array($ok, ['introuvable', 'passe', 'interdit', 'dernier', 'complet', 'ferme', 'mail', 'trop', 'participant-partiel', 'participant-trop', 'serie-titre', 'serie-trop', 'usage-fige'], true));
 }
 
 /** Une ligne de rendez-vous (dates, inscriptions, éditions). */
@@ -318,7 +319,9 @@ function page_partage(array $moi): void
     $num = numero_edition($e);
     $mes = images_partagees((string) $e['id'])[$moi['id']] ?? [];
     $ferme = partage_ferme($e);
-    $html = titre_page('Mon espace', 'Partage d’images', 'Pour l’apéro du ' . h(agenda_date_longue($e['date'], false)) . ($num !== '' ? ' (' . h($num) . ')' : '') . ' : dépose jusqu’à ' . PARTAGE_MAX . ' images avant midi le jour même. Le soir, dans la salle d’à côté : 10 minutes pour tes images, 5 minutes de questions, et c’est toi qui choisis ton niveau de retour.') . messages_ok();
+    $envoi = envoi_partage((string) $e['id'], (string) $moi['id']);
+    $max = max_images($envoi);
+    $html = titre_page('Mon espace', 'Partage d’images', 'Pour l’apéro du ' . h(agenda_date_longue($e['date'], false)) . ($num !== '' ? ' (' . h($num) . ')' : '') . ' : dépose jusqu’à ' . PARTAGE_MAX . ' images, ou une série de ' . PARTAGE_SERIE_MAX . ' avec un titre, avant midi le jour même. Le soir, dans la salle d’à côté : 10 minutes pour tes images, 5 minutes de questions, et c’est toi qui choisis ton niveau de retour.') . messages_ok();
     if ($ferme) {
         $html .= bandeau('Le partage est fermé depuis midi. ' . ($e['date'] === agenda_aujourdhui() ? 'Rendez-vous ce soir !' : ''), false);
     }
@@ -328,11 +331,11 @@ function page_partage(array $moi): void
             . ($ferme ? '' : '<form method="post" action="/espace/?p=partage"><input type="hidden" name="action" value="partage-retirer"><input type="hidden" name="f" value="' . h($nom) . '">' . champ_jeton() . '<button type="submit">Retirer</button></form>')
             . '</div>';
     }
-    $html .= '<div class="panneau"><h2>Mes images · ' . count($mes) . ' sur ' . PARTAGE_MAX . '</h2>' . ($vignettes !== '' ? '<div class="vignettes">' . $vignettes . '</div>' : '<p class="aide">Aucune image pour l’instant.</p>') . '</div>';
+    $html .= '<div class="panneau"><h2>Mes images · ' . count($mes) . ' sur ' . $max . '</h2>' . ($vignettes !== '' ? '<div class="vignettes">' . $vignettes . '</div>' : '<p class="aide">Aucune image pour l’instant.</p>') . '</div>';
     $info = infos_partage((string) $e['id'])[$moi['id']] ?? [];
     if ($ferme) {
         if ($mes) {
-            $html .= '<div class="panneau"><h2>Ton passage</h2><p>' . niveau_html($info) . '</p>' . (($info['texte'] ?? '') !== '' ? '<p class="aide">' . nl2br(h((string) $info['texte'])) . '</p>' : '') . '</div>';
+            $html .= '<div class="panneau"><h2>Ton passage</h2><p>' . niveau_html($info) . ($envoi['serie'] ? ' <span class="tag vert">Série</span>' : '') . '</p>' . (($info['texte'] ?? '') !== '' ? '<p class="aide">' . nl2br(h((string) $info['texte'])) . '</p>' : '') . '</div>';
         }
     } else {
         $choix = '';
@@ -341,16 +344,20 @@ function page_partage(array $moi): void
         }
         $html .= '<form method="post" action="/espace/?p=partage" class="champs panneau"><h2>Ton passage</h2>
 <input type="hidden" name="action" value="partage-infos">' . champ_jeton() . '
+<fieldset><legend>Combien</legend><div class="choix-colonne">
+<label class="carte-choix"><input type="radio" name="genre" value="images"' . ($envoi['serie'] ? '' : ' checked') . '><span><b>Des images différentes</b><br>' . PARTAGE_MAX . ' au plus, sans lien entre elles.</span></label>
+<label class="carte-choix"><input type="radio" name="genre" value="serie"' . ($envoi['serie'] ? ' checked' : '') . '><span><b>Une série</b><br>' . PARTAGE_SERIE_MAX . ' au plus, avec un titre, présentées ensemble.</span></label>
+</div></fieldset>
 <fieldset><legend>Ton niveau de retour</legend><div class="choix-colonne">' . $choix . '</div></fieldset>
-<div><label for="texte">Ce que tu as voulu raconter (facultatif)</label><textarea id="texte" name="texte" maxlength="300" placeholder="Une série sur mon grand-père, au jardin…">' . h((string) ($info['texte'] ?? '')) . '</textarea><p class="note">Affiché avant tes images, le soir.</p></div>
+<div><label for="texte">Le titre de ta série, ou ce que tu as voulu raconter</label><textarea id="texte" name="texte" maxlength="300" placeholder="Une série sur mon grand-père, au jardin…">' . h((string) ($info['texte'] ?? '')) . '</textarea><p class="note">Affiché avant tes images, le soir. Obligatoire pour une série.</p></div>
 <div class="boutons"><button type="submit" class="bouton">Enregistrer</button></div>
 </form>';
     }
-    if (!$ferme && count($mes) < PARTAGE_MAX) {
+    if (!$ferme && count($mes) < $max) {
         $html .= '<form method="post" action="/espace/?p=partage" enctype="multipart/form-data" class="panneau" id="envoi-images">
 <h2>Ajouter des images</h2>
 <input type="hidden" name="action" value="partage">' . champ_jeton() . '
-<div class="depot"><label for="images">Tes images (encore ' . (PARTAGE_MAX - count($mes)) . ' possible' . (PARTAGE_MAX - count($mes) > 1 ? 's' : '') . ')</label><input type="file" id="images" name="images[]" accept="image/jpeg,image/png,image/webp" multiple required>
+<div class="depot"><label for="images">Tes images (encore ' . ($max - count($mes)) . ' possible' . ($max - count($mes) > 1 ? 's' : '') . ')</label><input type="file" id="images" name="images[]" accept="image/jpeg,image/png,image/webp" multiple required>
 <p class="note">JPG ou PNG. Le format paysage remplit mieux l’écran. Les images sont allégées pour l’écran ; tes originaux restent chez toi.</p></div>
 <div class="boutons"><button type="submit" class="bouton plein">Envoyer</button><span class="aide" id="etat-envoi" role="status"></span></div>
 </form>

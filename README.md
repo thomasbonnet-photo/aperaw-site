@@ -28,7 +28,7 @@ Pour regarder sans serveur : `python3 source/build.py --apercu`, puis ouvrir `ap
 ## L’espace membre
 
 - Adresse : https://aperawangers.fr/espace/ — chaque membre a son compte (adhérer = avoir un compte). Le bureau voit en plus sa partie « Bureau ».
-- Chaque membre : accueil (prochain apéro et son numéro d’édition, adhésion), partage d’images de l’apéro (5 par personne, jusqu’à midi le jour même), rendez-vous et inscriptions, annuaire, profil avec photo.
+- Chaque membre : accueil (prochain apéro et son numéro d’édition, adhésion), partage d’images de l’apéro (5 par personne, ou une série de 20 avec un titre, jusqu’à midi le jour même), rendez-vous et inscriptions, annuaire, profil avec photo.
 - Le bureau : tableau de bord, membres (demandes à accepter ou refuser, invitations, récap des profils, correction de la présentation seulement), dates et éditions, images de l’apéro (diaporama plein écran, zip), écrire aux membres, réunions du bureau (alerte par mail au bureau), documents de l’asso.
 - Les dates saisies s’affichent tout de suite sur la page Agenda et en haut de l’accueil ; une date passée disparaît toute seule. Sans date saisie, le site lit `source/dates-depart.json`, puis à défaut annonce le prochain 2e mercredi du mois.
 - Les données sont hors du site, dans `/home/both7533/aperaw-donnees/` : `membres.json`, `dates.json`, `inscriptions.json`, `reglages.json` (clé secrète, repère des éditions), `reunions.json`, `documents.json` et `documents/`, `photos/`, `partages/` (effacés un mois après l’apéro), `envois.json`, `sauvegardes/`. Une mise à jour du site ne les touche pas.
@@ -43,14 +43,14 @@ Pour regarder sans serveur : `python3 source/build.py --apercu`, puis ouvrir `ap
 
 - Pour ceux qui envoient leurs images d’une soirée sans adhérer : https://aperawangers.fr/participer (ou `/espace/?p=participer`). Le compte s’ouvre tout de suite, après avoir accepté la charte et l’accord pour les images (montrées à l’écran et dans la communication, toujours créditées « Prénom Nom · @compte »). Un mail donne le lien pour choisir le mot de passe ; un compte jamais ouvert s’efface au bout d’un mois.
 - Un participant a son accueil (le prochain apéro, les prochaines dates), « Envoyer mes images » et son profil (photo, nom, Instagram). Pas d’annuaire, pas de rendez-vous, rien sur le site. Dans `membres.json`, c’est le rôle `participant`.
-- Ses images vont au prochain apéro dont le partage est ouvert (il ferme à midi le jour même ; après, c’est le suivant) : 5 au plus, ou 20 s’il annonce une série, avec un titre. Elles passent dans « Images de l’apéro » et le diaporama, créditées.
+- Ses images vont au prochain apéro dont le partage est ouvert (il ferme à midi le jour même ; après, c’est le suivant), comme celles des membres : 5 au plus, ou 20 s’il annonce une série, avec un titre. Elles passent dans « Images de l’apéro » et le diaporama, créditées. Il choisit ce qu’il montre : son travail, pour le tour de table (le navigateur n’envoie qu’une version allégée, effacée un mois après ; rien n’est gardé), ou ses photos d’une soirée Apé’RAW (les originaux partent au Drive et peuvent servir à la com’ de l’asso, créditées).
 - Mails : « bien reçu » après chaque envoi, et un rappel deux jours avant chaque apéro (à partir de 9 h).
 - Le bureau : page « Participants » (la liste, « Passer en membre » quand quelqu’un clique « Je veux adhérer », « Fermer le compte », l’état du Drive).
 - Le code : `source/espace/_participant.php`. L’essai : `node outils/essai-participant.js`.
 
 ### Les originaux dans le Drive
 
-- Le navigateur envoie chaque image en entier, avec une version allégée pour l’écran. L’original attend dans `aperaw-donnees/originaux/` (liste : `originaux.json`), puis part dans le Drive de l’asso : « Apé’RAW Photo › Originaux envoyés via le site › Prénom Nom · Apé’RAW du 13 janvier 2027 ». Une fois rangé, le serveur l’efface.
+- Pour les photos de soirée seulement, le navigateur envoie chaque image en entier, avec une version allégée pour l’écran. L’original attend dans `aperaw-donnees/originaux/` (liste : `originaux.json`), puis part dans le Drive de l’asso : « Apé’RAW Photo › Originaux envoyés via le site › Prénom Nom · Apé’RAW du 13 janvier 2027 ». Une fois rangé, le serveur l’efface.
 - Le pont est un script Google (`outils/drive-originaux.gs`), installé avec le compte de Thomas (projet « Apé'RAW · originaux vers le Drive » sur script.google.com). Tous les quarts d’heure, il demande au site ce qui attend (`POST /espace/?p=drive`, avec la clé), télécharge chaque original par un lien signé (valable une heure), le range, puis prévient le site, qui efface sa copie. Le script n’a pas d’adresse publique : le site ne l’appelle jamais. La clé est dans `aperaw-donnees/drive.json` (`cle`) et dans le script ; jamais sur GitHub.
 - Un original qui échoue est réessayé au passage suivant ; après 12 échecs, il reste sur le serveur et la surveillance passe au rouge. Si des originaux attendent depuis plus de 2 heures (le script ne passe plus), la surveillance alerte. Pour relancer le script : script.google.com › le projet › Déclencheurs (icône du réveil), ou exécuter de nouveau « installer ».
 

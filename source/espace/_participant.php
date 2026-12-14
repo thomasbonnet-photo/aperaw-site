@@ -1,14 +1,13 @@
 <?php
 // Apé'RAW · l'espace participant.
-// Pour ceux qui n'adhèrent pas (ou pas encore) mais veulent envoyer leurs images après une soirée :
-// un compte gratuit, ouvert tout de suite, avec sa photo de profil. Il n'apparaît ni dans l'annuaire
-// ni sur le site. Ses images passent à l'écran du prochain apéro ; les originaux partent dans le Drive
-// de l'asso, rangés dans un dossier « Prénom Nom · Apé'RAW du 13 janvier 2027 ».
+// Pour ceux qui n'adhèrent pas (ou pas encore) : un compte gratuit, ouvert tout de suite, avec sa photo de profil.
+// Il n'apparaît ni dans l'annuaire ni sur le site. Il envoie ses images pour le prochain apéro, comme un membre :
+// - son travail, pour le tour de table : montré à l'écran, effacé un mois après, aucun original gardé ;
+// - ou ses photos d'une soirée Apé'RAW : montrées aussi, et les originaux partent dans le Drive de l'asso,
+//   rangés dans un dossier « Prénom Nom · Apé'RAW du 13 janvier 2027 ».
 // Un participant est un compte de membres.json avec le rôle « participant ».
 declare(strict_types=1);
 
-const PARTICIPANT_MAX = 5;            // images sans lien entre elles, par apéro
-const PARTICIPANT_SERIE_MAX = 20;     // si c'est annoncé comme une série
 const RAPPEL_JOURS_AVANT = 2;         // le mail avant l'apéro : le lundi pour un mercredi
 const ORIGINAL_MAX_OCTETS = 40 * 1024 * 1024;
 const ORIGINAL_ESSAIS_MAX = 12;       // échecs côté Google : après, l'original reste sur le serveur et le bureau le voit
@@ -91,20 +90,12 @@ function dossier_drive(array $m, array $e): string
     return nom_complet($m) . ' · Apé’RAW du ' . date_simple((string) $e['date']);
 }
 
-/** Série ou images sans lien, titre, niveau de retour : ce que le participant a dit de son envoi. */
+/** L'envoi d'un participant (le niveau de retour par défaut : « je montre, c'est tout »). */
 function envoi_participant(string $eid, string $mid): array
 {
-    $info = infos_partage($eid)[$mid] ?? [];
-    return [
-        'serie' => !empty($info['serie']),
-        'titre' => (string) ($info['texte'] ?? ''),
-        'niveau' => (string) ($info['niveau'] ?? '1'),
-    ];
-}
-
-function max_images_participant(array $envoi): int
-{
-    return $envoi['serie'] ? PARTICIPANT_SERIE_MAX : PARTICIPANT_MAX;
+    $e = envoi_partage($eid, $mid);
+    $e['niveau'] = $e['niveau'] !== '' ? $e['niveau'] : '1';
+    return $e;
 }
 
 // ======================================================================
@@ -341,25 +332,33 @@ function repondre_json(array $r): void
 }
 
 /**
- * Ajoute une image : $original est le fichier tel qu'envoyé ; $leger, si le navigateur l'a fait, sa version allégée.
- * Sans version allégée, le serveur la fait lui-même. Renvoie '' si c'est bon, sinon le message d'erreur.
+ * Ajoute une image. $original : le fichier tel qu'envoyé (absent pour le tour de table, où le navigateur n'envoie
+ * que la version allégée) ; $leger : la version allégée faite par le navigateur. Sans elle, le serveur la fait.
+ * $garder : photos de soirée, l'original part au Drive. Renvoie '' si c'est bon, sinon le message d'erreur.
  */
-function participant_ajouter_image(array $moi, array $e, array $original, ?array $leger): string
+function participant_ajouter_image(array $moi, array $e, ?array $original, ?array $leger, bool $garder): string
 {
-    if ((int) ($original['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-        return (int) ($original['error'] ?? 0) === UPLOAD_ERR_INI_SIZE ? 'elle dépasse 40 Mo' : 'elle n’est pas arrivée en entier';
+    $recu = function (?array $f): bool {
+        return $f !== null && (int) ($f['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK;
+    };
+    if ($garder || !$recu($leger)) {
+        if (!$recu($original)) {
+            return (int) ($original['error'] ?? 0) === UPLOAD_ERR_INI_SIZE ? 'elle dépasse 40 Mo' : 'elle n’est pas arrivée en entier';
+        }
+        if ((int) $original['size'] > ORIGINAL_MAX_OCTETS) {
+            return 'elle dépasse 40 Mo';
+        }
     }
-    if ((int) $original['size'] > ORIGINAL_MAX_OCTETS) {
-        return 'elle dépasse 40 Mo';
-    }
-    $ext = type_original((string) $original['tmp_name']);
-    if ($ext === '') {
-        journal_noter_si_possible('Original refusé (pas une image) : ' . mb_substr((string) ($original['name'] ?? ''), 0, 80));
-        return 'ce n’est pas une image (JPG, PNG, WebP, TIFF ou HEIC)';
+    $ext = '';
+    if ($garder) {
+        $ext = type_original((string) $original['tmp_name']);
+        if ($ext === '') {
+            journal_noter_si_possible('Original refusé (pas une image) : ' . mb_substr((string) ($original['name'] ?? ''), 0, 80));
+            return 'ce n’est pas une image (JPG, PNG, WebP, TIFF ou HEIC)';
+        }
     }
     $erreur = '';
-    $source = $leger && (int) ($leger['error'] ?? 1) === UPLOAD_ERR_OK ? $leger : $original;
-    $img = ouvrir_image_envoyee($source, $erreur);
+    $img = ouvrir_image_envoyee($recu($leger) ? $leger : $original, $erreur);
     if (!$img) {
         return $ext === 'heic' ? 'ton navigateur n’a pas su la lire : envoie-la en JPG' : mb_strtolower(rtrim($erreur, '.'));
     }
@@ -368,7 +367,9 @@ function participant_ajouter_image(array $moi, array $e, array $original, ?array
     enregistrer_jpeg($img, dossier_partage($eid) . '/' . $nom, 2560, false, 88);
     enregistrer_jpeg($img, dossier_partage($eid) . '/petit/' . $nom, 600, false, 80);
     imagedestroy($img);
-    original_ajouter($moi, $e, (string) $original['tmp_name'], (string) ($original['name'] ?? 'image'), $ext, $nom);
+    if ($garder) {
+        original_ajouter($moi, $e, (string) $original['tmp_name'], (string) ($original['name'] ?? 'image'), $ext, $nom);
+    }
     return '';
 }
 
@@ -380,31 +381,38 @@ function actions_participant(array $moi, string $action): void
     $mid = (string) $moi['id'];
     switch ($action) {
         case 'participant-infos':
+            $usage = ($_POST['usage'] ?? '') === 'soiree' ? 'soiree' : 'travail';
+            $avant = envoi_participant($eid, $mid);
+            if ($usage !== $avant['usage'] && count(images_partagees($eid)[$mid] ?? []) > 0) {
+                aller('/espace/?p=partage&ok=usage-fige');
+            }
             $serie = ($_POST['genre'] ?? '') === 'serie';
             $texte = texte_long('texte', 300);
             $niveau = isset(NIVEAUX_RETOUR[(string) ($_POST['niveau'] ?? '')]) ? (string) $_POST['niveau'] : '1';
             if ($serie && $texte === '') {
                 aller('/espace/?p=partage&ok=serie-titre');
             }
-            if (!$serie && count(images_partagees($eid)[$mid] ?? []) > PARTICIPANT_MAX) {
+            if (!$serie && count(images_partagees($eid)[$mid] ?? []) > PARTAGE_MAX) {
                 aller('/espace/?p=partage&ok=serie-trop');
             }
             creer_dossier(dossier_partage($eid));
-            modifier_json('partages/' . $eid . '/infos.json', function (array &$d) use ($mid, $niveau, $texte, $serie) {
-                $d[$mid] = ['niveau' => $niveau, 'texte' => $texte, 'serie' => $serie, 'le' => date('c')];
+            modifier_json('partages/' . $eid . '/infos.json', function (array &$d) use ($mid, $niveau, $texte, $serie, $usage) {
+                $d[$mid] = ['niveau' => $niveau, 'texte' => $texte, 'serie' => $serie, 'usage' => $usage, 'le' => date('c')];
             });
             aller('/espace/?p=partage&ok=participant-infos');
             break;
 
         case 'participant-images':
             $ajax = ($_SERVER['HTTP_X_APERAW'] ?? '') === 'envoi';
-            $max = max_images_participant(envoi_participant($eid, $mid));
+            $envoi = envoi_participant($eid, $mid);
+            $garder = $envoi['usage'] === 'soiree';
+            $max = max_images($envoi);
             $deja = count(images_partagees($eid)[$mid] ?? []);
             if ($ajax) {
                 if ($deja >= $max) {
                     repondre_json(['erreur' => 'tu as atteint le maximum pour cet apéro', 'plein' => true]);
                 }
-                $erreur = participant_ajouter_image($moi, $e, $_FILES['original'] ?? [], $_FILES['leger'] ?? null);
+                $erreur = participant_ajouter_image($moi, $e, $_FILES['original'] ?? null, $_FILES['leger'] ?? null, $garder);
                 repondre_json($erreur === '' ? ['ok' => true] : ['erreur' => $erreur]);
             }
             // Sans le script : le formulaire part en entier, le serveur fait tout.
@@ -415,7 +423,7 @@ function actions_participant(array $moi, string $action): void
                     $resultat = 'participant-trop';
                     break;
                 }
-                if (participant_ajouter_image($moi, $e, $f, null) !== '') {
+                if (participant_ajouter_image($moi, $e, $f, null, $garder) !== '') {
                     $resultat = 'participant-partiel';
                     continue;
                 }
@@ -508,7 +516,9 @@ function mail_images_recues(array $m, array $e, int $n): void
         . 'Elles passeront à l’écran de l’Apé’RAW du ' . agenda_date_longue((string) $e['date'], false) . ' ' . substr((string) $e['date'], 0, 4) . ' (' . lieu_horaire($e) . '), créditées à ton nom : ' . credit($m) . ".\n\n"
         . ($envoi['serie'] ? 'Ta série : « ' . $envoi['titre'] . " ».\n\n" : '')
         . 'Tu peux en retirer ou en ajouter jusqu’au jour même, midi : ' . site_url() . "/espace/?p=partage\n\n"
-        . "Tes originaux sont rangés dans les archives de l’asso.\n\nÀ mercredi peut-être,\n" . signature_bureau());
+        . ($envoi['usage'] === 'soiree' ? "Ce sont des photos de soirée : leurs originaux sont rangés dans les archives de l’asso, et elles pourront servir à sa communication, toujours créditées.\n\n"
+            : "Elles sont montrées à l’écran, puis effacées un mois après la soirée : l’asso ne garde rien.\n\n")
+        . "À mercredi peut-être,\n" . signature_bureau());
 }
 
 /** Le mail avant chaque apéro, à chaque participant (une fois par apéro). */
@@ -552,7 +562,7 @@ function rappels_participants(): void
 
 function texte_accord(): string
 {
-    return 'J’accepte qu’Apé’RAW montre les images que j’envoie, à l’écran des apéros et dans sa communication, toujours en me créditant. Les personnes reconnaissables sur mes images sont d’accord.';
+    return 'J’accepte qu’Apé’RAW montre les images que j’envoie à l’écran des apéros, toujours en me créditant. Mes photos d’une soirée Apé’RAW pourront aussi servir à sa communication, toujours créditées. Les personnes reconnaissables sur mes images sont d’accord.';
 }
 
 function page_participer(array $erreurs, bool $envoyee): void
@@ -560,7 +570,7 @@ function page_participer(array $erreurs, bool $envoyee): void
     if ($envoyee) {
         page('Compte créé', titre_page('Espace participant', 'Regarde tes mails', 'Un mail vient de partir avec un lien pour choisir ton mot de passe (valable 14 jours). Ensuite, tu pourras envoyer tes images. Pense à regarder dans les indésirables.'));
     }
-    page('Participer', titre_page('Espace participant', 'Envoyer tes images', 'Tu as fait des photos ou des vidéos pendant une soirée ? Crée ton compte participant, gratuit : tes images passeront à l’écran du prochain apéro, créditées à ton nom. Ce n’est pas une adhésion : tu n’apparais ni dans l’annuaire ni sur le site.')
+    page('Participer', titre_page('Espace participant', 'Envoyer tes images', 'Tu veux présenter ton travail au tour de table du prochain apéro ? Ou tu as fait des photos pendant une soirée ? Crée ton compte participant, gratuit : tes images passeront à l’écran, créditées à ton nom. Ce n’est pas une adhésion : tu n’apparais ni dans l’annuaire ni sur le site.')
         . erreurs_html($erreurs) . '
 <form method="post" action="/espace/?p=participer" class="champs panneau">
 <input type="hidden" name="action" value="participer"><input type="hidden" name="t" value="' . time() . '">
@@ -570,7 +580,7 @@ function page_participer(array $erreurs, bool $envoyee): void
 ' . f_texte('instagram', 'Ton Instagram (facultatif)', champ('instagram', 80), 'text', 'placeholder="@ton.compte" maxlength="80"', 'Pour te créditer : « Prénom Nom · @ton.compte ».') . '
 ' . f_case('charte', 'J’ai lu et j’accepte <a href="' . h(agenda_lien('esprit')) . '#charte" target="_blank" rel="noopener">la charte Apé’RAW</a>.', ($_POST['charte'] ?? '') === 'oui', true) . '
 ' . f_case('accord', h(texte_accord()), ($_POST['accord'] ?? '') === 'oui', true) . '
-<p class="note">Ton nom, ton e-mail et ta photo de profil restent sur le serveur du site, en France ; seul le bureau les voit. Les originaux de tes images vont dans les archives de l’asso. Le détail : <a href="' . h(agenda_lien('mentions-legales')) . '#donnees">tes données</a>.</p>
+<p class="note">Ton nom, ton e-mail et ta photo de profil restent sur le serveur du site, en France ; seul le bureau les voit. Ton travail est seulement montré, puis effacé un mois après ; seules tes photos de soirée sont gardées, dans les archives de l’asso. Le détail : <a href="' . h(agenda_lien('mentions-legales')) . '#donnees">tes données</a>.</p>
 <div class="boutons"><button type="submit" class="bouton plein">Créer mon compte</button><a class="mono" href="/espace/">J’ai déjà un compte</a></div>
 </form>');
 }
@@ -587,7 +597,7 @@ function page_accueil_participant(array $moi): void
     }
     $html .= '<div class="grille"><div class="panneau sombre"><p class="surtitre" style="color: var(--rouge)">' . h($num !== '' ? 'Prochain apéro · ' . $num : 'Prochain apéro') . '</p>'
         . '<p class="grand">' . h(agenda_date_longue((string) $e['date'])) . '</p><p>' . h(lieu_horaire($e)) . '</p>'
-        . '<p class="aide">' . ($n > 0 ? 'Tu as envoyé ' . $n . ' image' . ($n > 1 ? 's' : '') . ' sur ' . max_images_participant($envoi) . ' pour cet apéro.' : 'Envoie tes images avant le jour même, midi : elles passeront à l’écran ce soir-là.') . '</p>'
+        . '<p class="aide">' . ($n > 0 ? 'Tu as envoyé ' . $n . ' image' . ($n > 1 ? 's' : '') . ' sur ' . max_images($envoi) . ' pour cet apéro.' : 'Ton travail pour le tour de table, ou tes photos d’une soirée : envoie-les avant le jour même, midi, elles passeront à l’écran ce soir-là.') . '</p>'
         . '<p><a class="bouton" href="?p=partage">Envoyer mes images</a></p></div>';
     $demande = !empty($moi['participant']['adhesion_demandee']);
     $html .= '<div class="panneau"><p class="surtitre">Adhérer ?</p><p class="aide">L’apéro reste gratuit. Adhérer, c’est soutenir l’asso et avoir l’annuaire des membres, la priorité sur les petits formats et le premier accès aux workshops. Ton compte devient celui d’un membre, sans rien perdre.</p>'
@@ -613,18 +623,26 @@ function page_envoi_participant(array $moi): void
     $num = numero_edition($e);
     $mes = images_partagees($eid)[$moi['id']] ?? [];
     $envoi = envoi_participant($eid, (string) $moi['id']);
-    $max = max_images_participant($envoi);
-    $html = titre_page('Espace participant', 'Envoyer mes images', 'Pour l’Apé’RAW du ' . h(agenda_date_longue((string) $e['date'], false)) . ($num !== '' ? ' (' . h($num) . ')' : '') . ', jusqu’au jour même, midi. '
-        . PARTICIPANT_MAX . ' images au plus, ou ' . PARTICIPANT_SERIE_MAX . ' si c’est une série. Elles passent à l’écran créditées à ton nom : <b>' . h(credit($moi)) . '</b>.') . messages_ok();
+    $max = max_images($envoi);
+    $html = titre_page('Espace participant', 'Envoyer mes images', 'Pour l’Apé’RAW du ' . h(agenda_date_longue((string) $e['date'], false)) . ($num !== '' ? ' (' . h($num) . ')' : '') . ', jusqu’au jour même, midi : ton travail pour le tour de table, ou tes photos d’une soirée. '
+        . PARTAGE_MAX . ' images au plus, ou ' . PARTAGE_SERIE_MAX . ' si c’est une série. Elles passent à l’écran créditées à ton nom : <b>' . h(credit($moi)) . '</b>.') . messages_ok();
     $choix = '';
     foreach (NIVEAUX_RETOUR as $k => [$titre, $detail]) {
         $choix .= '<label class="carte-choix"><input type="radio" name="niveau" value="' . $k . '"' . ($envoi['niveau'] === (string) $k ? ' checked' : '') . '><span><b>Niveau ' . $k . ' · « ' . h($titre) . ' »</b><br>' . h($detail) . '</span></label>';
     }
+    $soiree = $envoi['usage'] === 'soiree';
+    $fige = count($mes) > 0;
+    $usages = '';
+    foreach (['travail' => ['Mon travail, pour le tour de table', 'Montré à l’écran, puis effacé un mois après. L’asso ne garde rien.'],
+        'soiree' => ['Mes photos d’une soirée Apé’RAW', 'Montrées à l’écran ; les originaux sont gardés dans les archives de l’asso, et peuvent servir à sa communication, toujours créditées.']] as $k => [$titre, $detail]) {
+        $usages .= '<label class="carte-choix"><input type="radio" name="usage" value="' . $k . '"' . ($envoi['usage'] === $k ? ' checked' : '') . ($fige && $envoi['usage'] !== $k ? ' disabled' : '') . '><span><b>' . h($titre) . '</b><br>' . h($detail) . '</span></label>';
+    }
     $html .= '<form method="post" action="/espace/?p=partage" class="champs panneau"><h2>Ton envoi</h2>
 <input type="hidden" name="action" value="participant-infos">' . champ_jeton() . '
-<fieldset><legend>Ce que tu envoies</legend><div class="choix-colonne">
-<label class="carte-choix"><input type="radio" name="genre" value="images"' . ($envoi['serie'] ? '' : ' checked') . '><span><b>Des images différentes</b><br>' . PARTICIPANT_MAX . ' au plus, sans lien entre elles.</span></label>
-<label class="carte-choix"><input type="radio" name="genre" value="serie"' . ($envoi['serie'] ? ' checked' : '') . '><span><b>Une série</b><br>' . PARTICIPANT_SERIE_MAX . ' au plus, avec un titre, présentées ensemble.</span></label>
+<fieldset><legend>Ce que tu montres</legend><div class="choix-colonne">' . $usages . '</div>' . ($fige ? '<p class="note">Pour changer, retire d’abord tes images.</p>' : '') . '</fieldset>
+<fieldset><legend>Combien</legend><div class="choix-colonne">
+<label class="carte-choix"><input type="radio" name="genre" value="images"' . ($envoi['serie'] ? '' : ' checked') . '><span><b>Des images différentes</b><br>' . PARTAGE_MAX . ' au plus, sans lien entre elles.</span></label>
+<label class="carte-choix"><input type="radio" name="genre" value="serie"' . ($envoi['serie'] ? ' checked' : '') . '><span><b>Une série</b><br>' . PARTAGE_SERIE_MAX . ' au plus, avec un titre, présentées ensemble.</span></label>
 </div></fieldset>
 <div><label for="texte">Le titre de ta série, ou ce que tu as voulu raconter</label><textarea id="texte" name="texte" maxlength="300" placeholder="La RAW’clette, côté cuisine…">' . h($envoi['titre']) . '</textarea><p class="note">Affiché à l’écran avant tes images. Obligatoire pour une série.</p></div>
 <fieldset><legend>Si tu es là ce soir-là : ton niveau de retour</legend><div class="choix-colonne">' . $choix . '</div></fieldset>
@@ -638,15 +656,15 @@ function page_envoi_participant(array $moi): void
     $html .= '<div class="panneau"><h2>Mes images · ' . count($mes) . ' sur ' . $max . '</h2>' . ($vignettes !== '' ? '<div class="vignettes">' . $vignettes . '</div>' : '<p class="aide">Aucune image pour l’instant.</p>') . '</div>';
     $reste = $max - count($mes);
     if ($reste > 0) {
-        $html .= '<form method="post" action="/espace/?p=partage" enctype="multipart/form-data" class="panneau" id="envoi-participant" data-reste="' . $reste . '">
+        $html .= '<form method="post" action="/espace/?p=partage" enctype="multipart/form-data" class="panneau" id="envoi-participant" data-reste="' . $reste . '" data-usage="' . $envoi['usage'] . '">
 <h2>Ajouter des images</h2>
 <input type="hidden" name="action" value="participant-images">' . champ_jeton() . '
 <div class="depot"><label for="images">Tes images (encore ' . $reste . ' possible' . ($reste > 1 ? 's' : '') . ')</label><input type="file" id="images" name="images[]" accept="image/*" multiple required>
-<p class="note">Envoie les originaux, 40 Mo au plus chacun : une version allégée passe à l’écran, et l’original part dans les archives de l’asso. Le format paysage remplit mieux l’écran. En wifi, c’est plus rapide.</p></div>
+<p class="note">' . ($soiree ? 'Des photos de soirée : envoie les originaux, 40 Mo au plus chacun. Une version allégée passe à l’écran, et l’original part dans les archives de l’asso. En wifi, c’est plus rapide.' : 'Ton travail : ton navigateur l’allège pour l’écran, tes originaux restent chez toi.') . ' Le format paysage remplit mieux l’écran.</p></div>
 <div class="boutons"><button type="submit" class="bouton plein">Envoyer</button><span class="aide" id="etat-envoi" role="status"></span></div>
 </form>' . script_envoi_originaux();
     } else {
-        $html .= bandeau('Tu as envoyé le maximum pour cet apéro. Retires-en une pour en mettre une autre' . ($envoi['serie'] ? '.' : ', ou annonce une série (jusqu’à ' . PARTICIPANT_SERIE_MAX . ').'));
+        $html .= bandeau('Tu as envoyé le maximum pour cet apéro. Retires-en une pour en mettre une autre' . ($envoi['serie'] ? '.' : ', ou annonce une série (jusqu’à ' . PARTAGE_SERIE_MAX . ').'));
     }
     page('Envoyer mes images', $html, 'partage');
 }
@@ -664,7 +682,7 @@ function script_envoi_originaux(): string
   var f = document.getElementById("envoi-participant");
   if (!f || !window.FormData || !window.XMLHttpRequest || !window.Promise || !window.URL || !document.createElement("canvas").toBlob) return;
   var etat = document.getElementById("etat-envoi"), bouton = f.querySelector("button[type=submit]"), champ = f.querySelector("input[type=file]");
-  var reste = parseInt(f.getAttribute("data-reste"), 10) || 0;
+  var reste = parseInt(f.getAttribute("data-reste"), 10) || 0, garder = f.getAttribute("data-usage") === "soiree";
   function dire(t) { etat.textContent = t; }
   function rate(t) { dire(t); bouton.disabled = false; }
   function alleger(fichier) {
@@ -701,7 +719,7 @@ function script_envoi_originaux(): string
     if (!liste.length) return;
     ev.preventDefault();
     if (liste.length > reste) { dire("Tu peux encore en envoyer " + reste + " : choisis-en moins."); return; }
-    for (var k = 0; k < liste.length; k++) {
+    for (var k = 0; garder && k < liste.length; k++) {
       if (liste[k].size > 40 * 1024 * 1024) { dire("« " + liste[k].name + " » dépasse 40 Mo. Choisis une version plus légère."); return; }
     }
     bouton.disabled = true;
@@ -714,8 +732,11 @@ function script_envoi_originaux(): string
         var d = new FormData();
         d.append("action", "participant-images");
         d.append("jeton", f.querySelector("input[name=jeton]").value);
-        d.append("original", liste[i], liste[i].name);
         if (leger) d.append("leger", leger, "leger.jpg");
+        if (garder || !leger) {
+          if (liste[i].size > 40 * 1024 * 1024) return { erreur: "elle dépasse 40 Mo" };
+          d.append("original", liste[i], liste[i].name);
+        }
         return poster(d, function (p) { dire(n + " : envoi " + p + " %"); });
       }).then(function (r) {
         if (r && r.ok) { arrivees++; } else { soucis.push("« " + liste[i].name + " » : " + ((r && r.erreur) || "pas arrivée")); }
