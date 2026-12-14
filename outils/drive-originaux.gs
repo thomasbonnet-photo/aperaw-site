@@ -60,7 +60,7 @@ function rangerUn(parent, o) {
     const f = memes.next();
     if ((f.getDescription() || '').indexOf(String(o.id)) !== -1) return f.getId();
   }
-  const r = UrlFetchApp.fetch(String(o.url), { muteHttpExceptions: true, followRedirects: true });
+  const r = chercher(String(o.url), {});
   if (r.getResponseCode() !== 200) throw new Error('téléchargement : HTTP ' + r.getResponseCode());
   const fichier = dossier.createFile(r.getBlob().setName(String(o.nom)));
   fichier.setDescription('Envoyé via aperawangers.fr · ' + String(o.credit || '') + ' · ' + String(o.id));
@@ -69,9 +69,30 @@ function rangerUn(parent, o) {
 
 function demander(message) {
   message.cle = CLE;
-  const r = UrlFetchApp.fetch(SITE + '/espace/?p=drive', {
-    method: 'post', contentType: 'application/json', payload: JSON.stringify(message), muteHttpExceptions: true,
-  });
+  const r = chercher(SITE + '/espace/?p=drive', { method: 'post', contentType: 'application/json', payload: JSON.stringify(message) });
   if (r.getResponseCode() !== 200) throw new Error('le site répond HTTP ' + r.getResponseCode());
   return JSON.parse(r.getContentText());
+}
+
+// La protection d'o2switch (Tiger Protect) renvoie d'abord un cookie et redirige vers la même adresse,
+// comme pour un navigateur : on garde le cookie et on refait la demande avec lui.
+let COOKIES = {};
+function chercher(url, options) {
+  for (let essai = 0; essai < 4; essai++) {
+    const entetes = Object.assign({}, options.headers || {});
+    const c = Object.keys(COOKIES).map(function (k) { return k + '=' + COOKIES[k]; }).join('; ');
+    if (c) entetes.Cookie = c;
+    const r = UrlFetchApp.fetch(url, Object.assign({}, options, { headers: entetes, muteHttpExceptions: true, followRedirects: false }));
+    const code = r.getResponseCode();
+    const h = r.getAllHeaders();
+    [].concat(h['Set-Cookie'] || h['set-cookie'] || []).forEach(function (sc) {
+      const kv = String(sc).split(';')[0];
+      const i = kv.indexOf('=');
+      if (i > 0) COOKIES[kv.slice(0, i).trim()] = kv.slice(i + 1).trim();
+    });
+    if ([301, 302, 303, 307, 308].indexOf(code) === -1) return r;
+    const loc = h.Location || h.location;
+    if (loc) url = loc.indexOf('http') === 0 ? loc : SITE + loc;
+  }
+  throw new Error('le site redirige sans fin');
 }
