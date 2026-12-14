@@ -54,6 +54,17 @@ Pour regarder sans serveur : `python3 source/build.py --apercu`, puis ouvrir `ap
 - Le pont est un script Google (`outils/drive-originaux.gs`), installé avec le compte de Thomas (projet « Apé'RAW · originaux vers le Drive » sur script.google.com). Tous les quarts d’heure, il demande au site ce qui attend (`POST /espace/?p=drive`, avec la clé), télécharge chaque original par un lien signé (valable une heure), le range, puis prévient le site, qui efface sa copie. Le script n’a pas d’adresse publique : le site ne l’appelle jamais. La clé est dans `aperaw-donnees/drive.json` (`cle`) et dans le script ; jamais sur GitHub.
 - Un original qui échoue est réessayé au passage suivant ; après 12 échecs, il reste sur le serveur et la surveillance passe au rouge. Si des originaux attendent depuis plus de 2 heures (le script ne passe plus), la surveillance alerte. Pour relancer le script : script.google.com › le projet › Déclencheurs (icône du réveil), ou exécuter de nouveau « installer ».
 
+## Les publications Insta
+
+Dans l’espace du bureau, menu « Publications Insta » : le calendrier de @aperawangers, en mois (lundi → dimanche), comme le générateur de Thomas. Tout le bureau le voit.
+
+- Chaque apéro saisi dans « Dates et éditions » ajoute ses cinq publications toutes seules, jusqu’à 100 jours à l’avance : la date une semaine avant, les stories la veille et le jour J, le récap deux jours après, la charte ou les coulisses au milieu du mois. Si la date d’un apéro change, celles encore « à faire » suivent.
+- Le plan du workshop d’Eliya (16 décembre → 12 mars) est dans `source/espace/_publications.php` (`PLAN_WORKSHOP`).
+- Quentin est en charge par défaut ; Thomas garde la prise en charge, les questions pour Eliya et l’annonce « confirmé ou reporté ». Chacun change le nom, passe en « Prêt » puis « Publié ».
+- Une publication retirée ne revient pas. Ce qui est passé sans être publié remonte en rouge (page, menu, tableau de bord).
+- La stratégie : https://claude.ai/artifact/PwH7ieT3ZzmxLUtP4JQP5V
+- Données : `aperaw-donnees/publications.json`. Essai : `node outils/essai-publications.js`.
+
 ## Maintenance
 
 - **Avant chaque mise en ligne** : `python3 source/build.py`, puis `node outils/essai-espace.js` et `node outils/essai-participant.js` (il faut Playwright). L'essai joue l'espace membre sur un téléphone simulé : connexion, partage de photos de 12 à 45 Mpx, photo de profil, envoi trop lourd, page qui plante. Tout doit être vert.
