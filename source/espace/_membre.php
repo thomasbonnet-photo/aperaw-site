@@ -105,6 +105,8 @@ function messages_ok(): string
         'relance' => 'Le rappel de cotisation est parti.',
         'calendrier-fait' => 'C’est coché, merci !',
         'calendrier-rouvert' => 'C’est décoché : l’échéance revient dans la liste.',
+        'publication' => 'C’est enregistré.',
+        'publication-retiree' => 'La publication est retirée du calendrier.',
         'relance-deja' => 'Ce membre a déjà été relancé aujourd’hui.',
         'cotisation' => 'Les réglages des cotisations sont enregistrés.',
         'niveau' => 'Choisis ton niveau de retour.',

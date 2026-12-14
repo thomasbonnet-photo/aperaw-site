@@ -1367,6 +1367,7 @@ h1 { font-family: "Anton", Impact, sans-serif; font-weight: 400; font-size: clam
 .tag.rouge { background: var(--rouge); color: var(--noir); } .tag.vert { background: var(--vert); color: var(--noir); } .tag.gris { background: var(--trait); color: var(--encre); }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .actions form { margin: 0; }
+.actions-publi select { width: auto; min-width: 120px; }
 .bouton, button.bouton { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 16px; border: 2px solid var(--noir); background: transparent; color: var(--noir); font-family: "IBM Plex Mono", monospace; font-size: 12px; font-weight: 500; letter-spacing: 2px; text-transform: uppercase; text-decoration: none; cursor: pointer; }
 .bouton:hover { background: var(--noir); color: var(--creme); }
 .bouton.plein { background: var(--rouge); border-color: var(--rouge); color: var(--noir); font-family: "Anton", Impact, sans-serif; font-size: 19px; letter-spacing: 1px; }
@@ -1489,6 +1490,7 @@ function page(string $titre, string $contenu, string $actif = ''): void
         $groupes['Bureau'] = [
             'bureau' => ['?p=bureau', 'Tableau de bord', 0],
             'calendrier' => ['?p=calendrier', 'Calendrier de l’asso', function_exists('calendrier_en_retard') ? calendrier_en_retard() : 0],
+            'publications' => ['?p=publications', 'Publications Insta', function_exists('publications_en_retard') ? count(publications_en_retard()) : 0],
             'membres' => ['?p=membres', 'Membres', count(demandes_en_attente())],
             'participants' => ['?p=participants', 'Participants', function_exists('participants_qui_veulent_adherer') ? count(participants_qui_veulent_adherer()) : 0],
             'dates' => ['?p=dates', 'Dates et éditions', 0],

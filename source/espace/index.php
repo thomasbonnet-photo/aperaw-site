@@ -8,6 +8,7 @@ require __DIR__ . '/_base.php';
 require __DIR__ . '/_membre.php';
 require __DIR__ . '/_bureau.php';
 require __DIR__ . '/_calendrier.php';
+require __DIR__ . '/_publications.php';
 require __DIR__ . '/_participant.php';
 
 header('X-Robots-Tag: noindex, nofollow');
@@ -525,6 +526,9 @@ if ($methode === 'POST') {
     }
 
     // ---------- Les actions du bureau ----------
+    if (strpos($action, 'publication-') === 0) {
+        actions_publications($action);
+    }
     switch ($action) {
         case 'participant-membre':
             $m = membre($id);
@@ -1100,6 +1104,23 @@ if ($bureau) {
             break;
         case 'calendrier':
             page_calendrier();
+            break;
+        case 'publications':
+            page_publications();
+            break;
+        case 'publication':
+            $p = [];
+            if ($id !== '') {
+                foreach (publications()['liste'] ?? [] as $x) {
+                    if ($x['id'] === $id) {
+                        $p = $x;
+                    }
+                }
+                if (!$p) {
+                    aller('/espace/?p=publications&ok=introuvable');
+                }
+            }
+            page_publication($p);
             break;
         case 'document':
         case 'retirer-document':

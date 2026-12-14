@@ -81,6 +81,7 @@ function page_tableau_bord(): void
     }
     $html .= '</div>';
     $html .= '<div id="calendrier">' . panneau_calendrier() . '</div>';
+    $html .= '<div id="publications">' . panneau_publications() . '</div>';
     if ($demandes) {
         $l = '';
         foreach ($demandes as $m) {
