@@ -133,7 +133,7 @@ async function creerParticipant(page, prenom, nom, email, insta) {
   verif(recu.includes('Tes 3 images sont bien arrivées') && recu.includes('mercredi 13 janvier 2027') && recu.includes('Julie Martin · @julie.photo') && recu.includes('archives de l’asso'), 'mail « bien reçu » : 3 images, l’apéro du 13 janvier 2027, le crédit, les archives');
   const eid = 'apero-2027-01';
   const versions = fs.readdirSync(path.join(DONNEES, 'partages', eid)).filter(f => f.endsWith('.jpg'));
-  verif(versions.length === 3, '3 versions allégées pour l’écran de l’apéro du 13 janvier');
+  verif(versions.length === 3 && lourdes.every(f => versions.some(g => sha(path.join(DONNEES, 'partages', eid, g)) === sha(f))), '3 images pour l’écran de l’apéro du 13 janvier : les originaux, à l’octet près');
   const enAttente = fs.readdirSync(path.join(DONNEES, 'originaux'));
   verif(enAttente.length === 3, '3 originaux en attente sur le serveur');
 
@@ -225,7 +225,7 @@ async function creerParticipant(page, prenom, nom, email, insta) {
   await Promise.all([p3.waitForURL(/ok=participant-(images|partiel)/, { timeout: 60000 }), p3.click('#envoi-participant button[type=submit]')]);
   verif(p3.url().includes('ok=participant-images&n=1'), 'Paul présente son travail : l’image est arrivée');
   const tailles = await Promise.all(envoyes), plusGros = Math.max(0, ...tailles);
-  verif(plusGros > 100 * 1024 && plusGros < 5 * 1024 * 1024, `seule la version allégée est partie (${(plusGros / 1048576).toFixed(1)} Mo au lieu de ${(fs.statSync(path.join(T, 'reflex-24mp.jpg')).size / 1048576).toFixed(1)})`);
+  verif(plusGros > fs.statSync(path.join(T, 'reflex-24mp.jpg')).size, `l’original est parti en entier (${(plusGros / 1048576).toFixed(1)} Mo), sans compression`);
   verif(fs.readdirSync(path.join(DONNEES, 'originaux')).length === originauxAvant, 'aucun original gardé pour son travail');
   verif((mailsPour('paul@exemple.fr').pop() || '').includes('l’asso ne garde rien'), 'son mail dit que l’asso ne garde rien');
   await bureau.goto(`${BASE}/espace/?p=participants`);

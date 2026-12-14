@@ -24,7 +24,7 @@ fs.rmSync(DONNEES, { recursive: true, force: true }); fs.mkdirSync(DONNEES);
 fs.writeFileSync(path.join(DONNEES, 'premiere-fois.txt'), 'cle-essai-tres-longue-123456');
 try { fs.unlinkSync(LOG); } catch (e) {}
 
-const php = spawn('php', ['-d', 'memory_limit=128M', '-d', 'upload_max_filesize=40M', '-d', 'post_max_size=30M',
+const php = spawn('php', ['-d', 'memory_limit=128M', '-d', 'upload_max_filesize=40M', '-d', 'post_max_size=45M',
   '-d', 'display_errors=0', '-d', 'log_errors=1', '-d', `error_log=${LOG}`, '-S', `127.0.0.1:${PORT}`, '-t', SITE],
   { env: { ...process.env, APERAW_DONNEES: DONNEES, APERAW_JOURNAL_MAILS: path.join(T, 'mails.txt'), APERAW_SITE: BASE, APERAW_AUJOURDHUI: '2027-01-05' }, stdio: 'ignore' });
 
@@ -90,12 +90,14 @@ function verif(cond, quoi) { console.log((cond ? '  ✓ ' : '  ✗ ') + quoi); c
   const dir = fs.readdirSync(path.join(DONNEES, 'partages'))[0];
   const imgs = fs.readdirSync(path.join(DONNEES, 'partages', dir)).filter(f => f.endsWith('.jpg'));
   verif(imgs.length === 3, `3 images enregistrées`);
-  for (const f of imgs) {
-    const dims = execSync(`python3 -I -c "from PIL import Image; import sys; im=Image.open(sys.argv[1]); print(im.size[0], im.size[1])" ${path.join(DONNEES, 'partages', dir, f)}`).toString().trim();
-    console.log(`    ${f} : ${dims} px, ${(fs.statSync(path.join(DONNEES, 'partages', dir, f)).size / 1024).toFixed(0)} ko`);
-  }
-  const portrait = execSync(`python3 -I -c "from PIL import Image; import glob,sys; print(sum(1 for f in glob.glob(sys.argv[1]+'/*.jpg') if Image.open(f).size[1] > Image.open(f).size[0]))" ${path.join(DONNEES, 'partages', dir)}`).toString().trim();
-  verif(portrait === '1', 'la photo de téléphone tournée (EXIF) arrive bien en portrait');
+  const sha = f => require('crypto').createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+  verif(fichiers.every(f => imgs.some(g => sha(path.join(DONNEES, 'partages', dir, g)) === sha(f))), 'ce sont les originaux, à l’octet près : rien n’est réduit ni recompressé');
+  const vignettes = fs.readdirSync(path.join(DONNEES, 'partages', dir, 'petit'));
+  verif(vignettes.length === 3, '3 vignettes de 600 px pour les listes');
+  const portrait = execSync(`python3 -I -c "from PIL import Image; import glob,sys; print(sum(1 for f in glob.glob(sys.argv[1]+'/*.jpg') if Image.open(f).size[1] > Image.open(f).size[0]))" ${path.join(DONNEES, 'partages', dir, 'petit')}`).toString().trim();
+  verif(portrait === '1', 'la vignette de la photo de téléphone tournée (EXIF) est bien en portrait');
+  const vue = await page.request.get(`${BASE}/espace/?p=image&quoi=partage&e=${dir}&f=${imgs[0]}`);
+  verif(sha(path.join(DONNEES, 'partages', dir, imgs[0])) === require('crypto').createHash('sha256').update(await vue.body()).digest('hex'), 'l’écran reçoit l’original tel quel');
 
   console.log('== Photo de profil');
   await page.goto(`${BASE}/espace/?p=profil`);
@@ -103,15 +105,15 @@ function verif(cond, quoi) { console.log((cond ? '  ✓ ' : '  ✗ ') + quoi); c
   await Promise.all([page.waitForURL(/ok=photo/, { timeout: 60000 }), page.click('#envoi-photo button[type=submit]')]);
   verif(page.url().includes('ok=photo'), 'photo de profil en place');
 
-  console.log('== Sans le script (vieux navigateur) : une photo de 24 Mpx part en entier');
+  console.log('== Sans le script (vieux navigateur) : une photo de 24 Mpx part aussi');
   const ctx2 = await nav.newContext({ javaScriptEnabled: false, storageState: await ctx.storageState() });
   const p2 = await ctx2.newPage();
   await p2.goto(`${BASE}/espace/?p=partage`);
   await p2.setInputFiles('#images', [path.join(T, 'reflex-24mp.jpg')]);
   await Promise.all([p2.waitForNavigation(), p2.click('#envoi-images button[type=submit]')]);
-  verif(p2.url().includes('ok=images'), 'le serveur la réduit lui-même (' + p2.url().replace(BASE, '') + ')');
+  verif(p2.url().includes('ok=images'), 'elle est gardée telle quelle (' + p2.url().replace(BASE, '') + ')');
 
-  console.log('== Envoi plus lourd que la limite du serveur (30 Mo ici)');
+  console.log('== Envoi plus lourd que la limite du serveur (45 Mo ici)');
   await p2.goto(`${BASE}/espace/?p=partage`);
   await p2.setInputFiles('#images', [path.join(T, 'reflex-24mp.jpg'), path.join(T, 'hybride-45mp.jpg')]);
   await Promise.all([p2.waitForNavigation(), p2.click('#envoi-images button[type=submit]')]);

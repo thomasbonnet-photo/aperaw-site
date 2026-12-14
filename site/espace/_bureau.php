@@ -684,7 +684,7 @@ function envoyer_zip(string $eid): void
         $qui = $m ? nom_complet($m) : 'membre';
         $qui = trim((string) preg_replace('/[^\p{L}\p{N} \'’-]+/u', '', $qui));
         foreach ($noms as $i => $nom) {
-            $zip->addFile(dossier_partage($eid) . '/' . $nom, sprintf('%02d %s - %d.jpg', $k, $qui, $i + 1));
+            $zip->addFile(dossier_partage($eid) . '/' . $nom, sprintf('%02d %s - %d.%s', $k, $qui, $i + 1, pathinfo($nom, PATHINFO_EXTENSION)));
         }
         $k++;
     }

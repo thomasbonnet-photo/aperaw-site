@@ -54,7 +54,7 @@ function fichiers_envoyes(string $cle): array
 
 function effacer_image_partagee(string $eid, string $f): void
 {
-    foreach ([dossier_partage($eid) . '/' . $f, dossier_partage($eid) . '/petit/' . $f] as $c) {
+    foreach ([dossier_partage($eid) . '/' . $f, dossier_partage($eid) . '/petit/' . nom_vignette($f)] as $c) {
         if (is_file($c)) {
             unlink($c);
         }
@@ -307,8 +307,12 @@ if ($p === 'image') {
     }
     $eid = (string) ($_GET['e'] ?? '');
     $f = (string) ($_GET['f'] ?? '');
-    if ($quoi === 'partage' && id_sur($eid) && preg_match('/^(m[a-f0-9]{12})-[a-f0-9]{8}\.jpg$/', $f, $x) && ($x[1] === $moi['id'] || $bureau)) {
-        servir_fichier(dossier_partage($eid) . (isset($_GET['petit']) ? '/petit/' : '/') . $f, 'image/jpeg');
+    if ($quoi === 'partage' && id_sur($eid) && preg_match(MOTIF_PARTAGE, $f, $x) && ($x[1] === $moi['id'] || $bureau)) {
+        $vignette = dossier_partage($eid) . '/petit/' . nom_vignette($f);
+        if (isset($_GET['petit']) && is_file($vignette)) {
+            servir_fichier($vignette, 'image/jpeg');
+        }
+        servir_fichier(dossier_partage($eid) . '/' . $f, TYPES_IMAGES[$x[2]]);  // l'original, tel qu'envoyé
     }
     http_response_code(404);
     exit;
@@ -426,6 +430,14 @@ if ($methode === 'POST') {
             $eid = (string) $e['id'];
             $deja = count(images_partagees($eid)[$moi['id']] ?? []);
             $max = max_images(envoi_partage($eid, (string) $moi['id']));
+            if (($_SERVER['HTTP_X_APERAW'] ?? '') === 'envoi') {  // le script : une image à la fois, l'original
+                if ($deja >= $max) {
+                    repondre_json(['erreur' => 'tu as atteint le maximum pour cet apéro', 'plein' => true]);
+                }
+                $erreur = '';
+                $nom = partage_ajouter_original($moi, $e, $_FILES['original'] ?? null, $erreur);
+                repondre_json($nom !== '' ? ['ok' => true] : ['erreur' => $erreur]);
+            }
             $resultat = 'images';
             foreach (fichiers_envoyes('images') as $f) {
                 if ($deja >= $max) {
@@ -433,15 +445,10 @@ if ($methode === 'POST') {
                     break;
                 }
                 $erreur = '';
-                $img = ouvrir_image_envoyee($f, $erreur);
-                if (!$img) {
+                if (partage_ajouter_original($moi, $e, $f, $erreur) === '') {
                     $resultat = 'images-erreur';
                     continue;
                 }
-                $nom = $moi['id'] . '-' . bin2hex(random_bytes(4)) . '.jpg';
-                enregistrer_jpeg($img, dossier_partage($eid) . '/' . $nom, 2560, false, 88);
-                enregistrer_jpeg($img, dossier_partage($eid) . '/petit/' . $nom, 600, false, 80);
-                imagedestroy($img);
                 $deja++;
             }
             aller('/espace/?p=partage&ok=' . $resultat);
@@ -450,7 +457,7 @@ if ($methode === 'POST') {
         case 'partage-retirer':
             $e = apero_du_partage();
             $f = (string) ($_POST['f'] ?? '');
-            if (!partage_ferme($e) && preg_match('/^' . $moi['id'] . '-[a-f0-9]{8}\.jpg$/', $f)) {
+            if (!partage_ferme($e) && preg_match(MOTIF_PARTAGE, $f, $x) && $x[1] === $moi['id']) {
                 effacer_image_partagee((string) $e['id'], $f);
             }
             aller('/espace/?p=partage&ok=image-retiree');
@@ -829,7 +836,7 @@ if ($methode === 'POST') {
         case 'partage-retirer-bureau':
             $eid = (string) ($_POST['e'] ?? '');
             $f = (string) ($_POST['f'] ?? '');
-            if (id_sur($eid) && preg_match('/^m[a-f0-9]{12}-[a-f0-9]{8}\.jpg$/', $f)) {
+            if (id_sur($eid) && preg_match(MOTIF_PARTAGE, $f)) {
                 effacer_image_partagee($eid, $f);
                 originaux_retirer(function ($o) use ($eid, $f) {
                     return $o['eid'] === $eid && $o['image'] === $f;

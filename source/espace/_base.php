@@ -13,6 +13,8 @@ const VALIDITE_LIEN = 60 * 60 * 24 * 14;  // un lien d'invitation ou de mot de p
 const PARTAGE_MAX = 5;                    // images par personne et par apéro, sans lien entre elles
 const PARTAGE_SERIE_MAX = 20;             // ou une série annoncée, avec un titre
 const PARTAGE_GARDE_JOURS = 30;           // les images partagées sont effacées un mois après l'apéro
+const MOTIF_PARTAGE = '/^(m[a-f0-9]{12})-[a-f0-9]{8}\.(jpg|png|webp)$/';  // une image partagée : l'original, tel qu'envoyé
+const TYPES_IMAGES = ['jpg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp'];
 const FONCTIONS = [                       // la fonction de chaque membre du bureau, affichée partout
     'president' => 'Président', 'presidente' => 'Présidente',
     'vice-president' => 'Vice-président', 'vice-presidente' => 'Vice-présidente',
@@ -647,6 +649,75 @@ window.aperawEnvoi = function (f, max, qualite) {
 JS;
 }
 
+/**
+ * Le script d'envoi des images partagées, pour les membres comme pour les participants : les originaux, tels quels,
+ * une image à la fois (pas de limite d'envoi atteinte, et un pourcentage par image), sans rien réduire ni recompresser.
+ * Le formulaire porte data-reste (combien on peut encore en envoyer), et data-fin (l'action à appeler à la fin, si besoin).
+ * Sans navigateur récent, le formulaire part normalement, avec toutes les images d'un coup.
+ */
+function script_envoi_originaux(string $id_form, string $ok): string
+{
+    return '<script>(function () {
+  var f = document.getElementById(' . json_encode($id_form) . '), ok = ' . json_encode($ok) . ';
+  if (!f || !window.FormData || !window.XMLHttpRequest || !window.Promise) return;
+  var etat = f.querySelector("[role=status]"), bouton = f.querySelector("button[type=submit]"), champ = f.querySelector("input[type=file]");
+  var reste = parseInt(f.getAttribute("data-reste"), 10) || 0, fin = f.getAttribute("data-fin") || "";
+  var action = f.querySelector("input[name=action]").value, jeton = f.querySelector("input[name=jeton]").value;
+  function dire(t) { etat.textContent = t; }
+  function rate(t) { dire(t); bouton.disabled = false; }
+  function poster(d, suivi) {
+    return new Promise(function (fait) {
+      var xhr = new XMLHttpRequest();
+      xhr.open("POST", f.action);
+      xhr.setRequestHeader("X-Aperaw", "envoi");
+      xhr.timeout = 600000;
+      if (suivi) xhr.upload.onprogress = function (e) { if (e.lengthComputable) suivi(Math.round(e.loaded / e.total * 100)); };
+      xhr.onload = function () { var r = null; try { r = JSON.parse(xhr.responseText); } catch (e) {} fait(r || { erreur: "le serveur ne l’a pas acceptée (code " + xhr.status + ")" }); };
+      xhr.onerror = function () { fait({ erreur: "la connexion a coupé pendant l’envoi" }); };
+      xhr.ontimeout = function () { fait({ erreur: "l’envoi est trop long, la connexion est lente" }); };
+      xhr.send(d);
+    });
+  }
+  f.addEventListener("submit", function (ev) {
+    var liste = Array.prototype.slice.call(champ.files || []);
+    if (!liste.length) return;
+    ev.preventDefault();
+    if (liste.length > reste) { dire("Tu peux encore en envoyer " + reste + " : choisis-en moins."); return; }
+    for (var k = 0; k < liste.length; k++) {
+      if (liste[k].size > 40 * 1024 * 1024) { dire("« " + liste[k].name + " » dépasse 40 Mo, la limite par image."); return; }
+    }
+    bouton.disabled = true;
+    var i = 0, arrivees = 0, soucis = [];
+    function suivant() {
+      if (i >= liste.length) { conclure(); return; }
+      var n = "Image " + (i + 1) + " sur " + liste.length;
+      var d = new FormData();
+      d.append("action", action);
+      d.append("jeton", jeton);
+      d.append("original", liste[i], liste[i].name);
+      dire(n + " : envoi…");
+      poster(d, function (p) { dire(n + " : envoi " + p + " %"); }).then(function (r) {
+        if (r && r.ok) { arrivees++; } else { soucis.push("« " + liste[i].name + " » : " + ((r && r.erreur) || "pas arrivée")); }
+        i = r && r.plein ? liste.length : i + 1;
+        suivant();
+      });
+    }
+    function conclure() {
+      if (!arrivees) { rate("Rien n’est arrivé. " + soucis.join(" ")); return; }
+      var aller = function () { window.location = "/espace/?p=partage&ok=" + (soucis.length ? ok + "-partiel" : ok) + "&n=" + arrivees; };
+      if (!fin) { aller(); return; }
+      dire("C’est arrivé, on vérifie…");
+      var d = new FormData();
+      d.append("action", fin);
+      d.append("jeton", jeton);
+      d.append("n", String(arrivees));
+      poster(d).then(aller);
+    }
+    suivant();
+  });
+})();</script>';
+}
+
 function servir_fichier(string $chemin, string $type, string $nom = '', bool $telecharger = false): void
 {
     if (!is_file($chemin)) {
@@ -704,9 +775,9 @@ function images_partagees(string $eid): array
 {
     $dir = dossier_partage($eid);
     $par = [];
-    foreach (glob($dir . '/m*.jpg') ?: [] as $f) {
+    foreach (glob($dir . '/m*.*') ?: [] as $f) {
         $nom = basename($f);
-        if (preg_match('/^(m[a-f0-9]{12})-[a-f0-9]{8}\.jpg$/', $nom, $x)) {
+        if (preg_match(MOTIF_PARTAGE, $nom, $x)) {
             $par[$x[1]][$nom] = filemtime($f);
         }
     }
@@ -739,6 +810,52 @@ function envoi_partage(string $eid, string $mid): array
 function max_images(array $envoi): int
 {
     return $envoi['serie'] ? PARTAGE_SERIE_MAX : PARTAGE_MAX;
+}
+
+/** La vignette d'une image partagée (pour les listes du bureau et de chacun) : toujours un petit JPEG. */
+function nom_vignette(string $nom): string
+{
+    return (string) preg_replace('/\.[a-z]+$/', '.jpg', $nom);
+}
+
+/**
+ * Garde une image partagée telle qu'envoyée, sans la recompresser ni la réduire : c'est l'original qui passe à l'écran.
+ * Seule une vignette de 600 px est faite à côté, pour les listes. JPG, PNG ou WebP, ce que les navigateurs affichent.
+ * Renvoie le nom de l'image gardée, ou '' avec $erreur.
+ */
+function partage_ajouter_original(array $m, array $e, ?array $f, string &$erreur): string
+{
+    $code = (int) ($f['error'] ?? UPLOAD_ERR_NO_FILE);
+    if ($code !== UPLOAD_ERR_OK) {
+        $erreur = $code === UPLOAD_ERR_INI_SIZE || $code === UPLOAD_ERR_FORM_SIZE ? 'elle dépasse 40 Mo' : 'elle n’est pas arrivée en entier';
+        return '';
+    }
+    if ((int) $f['size'] > 40 * 1024 * 1024) {
+        $erreur = 'elle dépasse 40 Mo';
+        return '';
+    }
+    $info = @getimagesize((string) $f['tmp_name']);
+    $ext = [IMAGETYPE_JPEG => 'jpg', IMAGETYPE_PNG => 'png', IMAGETYPE_WEBP => 'webp'][$info[2] ?? 0] ?? '';
+    if ($ext === '') {
+        journal_noter_si_possible('Image partagée refusée (ni JPG, ni PNG, ni WebP) : ' . mb_substr((string) ($f['name'] ?? ''), 0, 80));
+        $erreur = 'ce n’est pas un JPG, un PNG ou un WebP (une photo d’iPhone en HEIC : exporte-la en JPG)';
+        return '';
+    }
+    $dir = dossier_partage((string) $e['id']);
+    creer_dossier($dir);
+    $nom = $m['id'] . '-' . bin2hex(random_bytes(4)) . '.' . $ext;
+    if (!(is_uploaded_file((string) $f['tmp_name']) ? move_uploaded_file((string) $f['tmp_name'], $dir . '/' . $nom) : copy((string) $f['tmp_name'], $dir . '/' . $nom))) {
+        $erreur = 'elle n’a pas pu être enregistrée';
+        return '';
+    }
+    chmod($dir . '/' . $nom, 0600);
+    $ignore = '';
+    $img = ouvrir_image_envoyee(['tmp_name' => $dir . '/' . $nom, 'size' => filesize($dir . '/' . $nom), 'error' => UPLOAD_ERR_OK], $ignore);
+    if ($img) {
+        enregistrer_jpeg($img, $dir . '/petit/' . nom_vignette($nom), 600, false, 80);
+        imagedestroy($img);
+    }
+    return $nom;
 }
 
 /** Efface les images partagées un mois après l'apéro. */
@@ -911,7 +1028,7 @@ function effacer_images_membre(string $id): void
     if (is_file(photo_profil($id))) {
         unlink(photo_profil($id));
     }
-    foreach ([fichier('partages') . '/*/' . $id . '-*.jpg', fichier('partages') . '/*/petit/' . $id . '-*.jpg'] as $motif) {
+    foreach ([fichier('partages') . '/*/' . $id . '-*.*', fichier('partages') . '/*/petit/' . $id . '-*.jpg'] as $motif) {
         foreach (glob($motif) ?: [] as $f) {
             unlink($f);
         }

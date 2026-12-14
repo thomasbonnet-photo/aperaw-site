@@ -109,7 +109,9 @@ function messages_ok(): string
         'cotisation' => 'Les réglages des cotisations sont enregistrés.',
         'niveau' => 'Choisis ton niveau de retour.',
         'presences' => 'Les présents sont notés.',
-        'images-erreur' => 'Une image n’a pas pu être lue (JPG, PNG ou WebP, 40 Mo au plus) ; les autres sont arrivées.',
+        'images-erreur' => 'Une image n’a pas pu être gardée (JPG, PNG ou WebP, 40 Mo au plus) ; les autres sont arrivées.',
+        'images-partiel' => 'Une partie de tes images n’est pas arrivée (JPG, PNG ou WebP, 40 Mo au plus chacune). Les autres sont là ; réessaie pour les manquantes.',
+        'participant-images-partiel' => 'Une partie de tes images n’est pas arrivée (JPG, PNG ou WebP, 40 Mo au plus chacune). Les autres sont là ; réessaie pour les manquantes.',
         'partage-ferme' => 'Le partage est fermé : il ferme à midi, le jour de l’apéro.',
         'trop' => 'Tu as atteint le maximum pour cet apéro : retires-en une pour en mettre une autre, ou annonce une série (jusqu’à ' . PARTAGE_SERIE_MAX . ').',
         'usage-fige' => 'Tu as déjà des images pour cet apéro : retire-les d’abord pour changer ce que tu montres.',
@@ -160,7 +162,7 @@ function messages_ok(): string
     if (!isset($messages[$ok])) {
         return '';
     }
-    return bandeau(h($messages[$ok]), in_array($ok, ['introuvable', 'passe', 'interdit', 'dernier', 'complet', 'ferme', 'mail', 'trop', 'participant-partiel', 'participant-trop', 'serie-titre', 'serie-trop', 'usage-fige'], true));
+    return bandeau(h($messages[$ok]), in_array($ok, ['introuvable', 'passe', 'interdit', 'dernier', 'complet', 'ferme', 'mail', 'trop', 'participant-partiel', 'participant-trop', 'serie-titre', 'serie-trop', 'usage-fige', 'images-partiel', 'participant-images-partiel'], true));
 }
 
 /** Une ligne de rendez-vous (dates, inscriptions, éditions). */
@@ -354,14 +356,14 @@ function page_partage(array $moi): void
 </form>';
     }
     if (!$ferme && count($mes) < $max) {
-        $html .= '<form method="post" action="/espace/?p=partage" enctype="multipart/form-data" class="panneau" id="envoi-images">
+        $html .= '<form method="post" action="/espace/?p=partage" enctype="multipart/form-data" class="panneau" id="envoi-images" data-reste="' . ($max - count($mes)) . '">
 <h2>Ajouter des images</h2>
 <input type="hidden" name="action" value="partage">' . champ_jeton() . '
 <div class="depot"><label for="images">Tes images (encore ' . ($max - count($mes)) . ' possible' . ($max - count($mes) > 1 ? 's' : '') . ')</label><input type="file" id="images" name="images[]" accept="image/jpeg,image/png,image/webp" multiple required>
-<p class="note">JPG ou PNG. Le format paysage remplit mieux l’écran. Les images sont allégées pour l’écran ; tes originaux restent chez toi.</p></div>
+<p class="note">Tes originaux, tels quels : JPG, PNG ou WebP, 40 Mo au plus chacun. Rien n’est réduit ni recompressé, c’est ton fichier qui passe à l’écran ; il est effacé un mois après l’apéro. Le format paysage remplit mieux l’écran. En wifi, c’est plus rapide.</p></div>
 <div class="boutons"><button type="submit" class="bouton plein">Envoyer</button><span class="aide" id="etat-envoi" role="status"></span></div>
 </form>
-' . script_envoi_images() . '<script>aperawEnvoi(document.getElementById("envoi-images"), 2560, 0.88);</script>';
+' . script_envoi_originaux('envoi-images', 'images');
     }
     page('Partage d’images', $html, 'partage');
 }

@@ -9,7 +9,6 @@
 declare(strict_types=1);
 
 const RAPPEL_JOURS_AVANT = 2;         // le mail avant l'apéro : le lundi pour un mercredi
-const ORIGINAL_MAX_OCTETS = 40 * 1024 * 1024;
 const ORIGINAL_ESSAIS_MAX = 12;       // échecs côté Google : après, l'original reste sur le serveur et le bureau le voit
 const DRIVE_DOSSIER = 'https://drive.google.com/drive/folders/1WiSRf6XEHsVbYZyUWNSZgogxw-6FGpyD';
 
@@ -121,22 +120,7 @@ function nom_fichier_propre(string $nom, string $ext): string
     return mb_substr($base !== '' ? $base : 'image', 0, 80) . '.' . $ext;
 }
 
-/** Le type d'un original : on garde le fichier tel quel (JPG, PNG, WebP, TIFF ou HEIC d'iPhone). */
-function type_original(string $tmp): string
-{
-    $info = @getimagesize($tmp);
-    $types = [IMAGETYPE_JPEG => 'jpg', IMAGETYPE_PNG => 'png', IMAGETYPE_WEBP => 'webp', IMAGETYPE_TIFF_II => 'tif', IMAGETYPE_TIFF_MM => 'tif'];
-    if ($info && isset($types[$info[2]])) {
-        return $types[$info[2]];
-    }
-    $debut = (string) @file_get_contents($tmp, false, null, 0, 32);
-    if (substr($debut, 4, 4) === 'ftyp' && preg_match('/^(heic|heix|hevc|heif|mif1|msf1)/', substr($debut, 8, 4))) {
-        return 'heic';
-    }
-    return '';
-}
-
-/** Met un original en file d'attente pour le Drive. $image : le nom de la version allégée de l'apéro. */
+/** Met une copie d'un original en file d'attente pour le Drive. $image : le nom de l'image de l'apéro. */
 function original_ajouter(array $m, array $e, string $tmp, string $nom, string $ext, string $image): void
 {
     $id = nouvel_id('o');
@@ -146,7 +130,7 @@ function original_ajouter(array $m, array $e, string $tmp, string $nom, string $
         'statut' => 'attente', 'essais' => 0, 'prochain' => 0];
     creer_dossier(fichier('originaux'));
     $dest = chemin_original($o);
-    if (!(is_uploaded_file($tmp) ? move_uploaded_file($tmp, $dest) : rename($tmp, $dest))) {
+    if (!copy($tmp, $dest)) {
         journal_noter_si_possible('Original pas enregistré : ' . $o['nom']);
         return;
     }
@@ -203,8 +187,7 @@ function original_servir(): void
     }
     foreach (originaux() as $o) {
         if ($o['id'] === $id && $o['statut'] !== 'envoye') {
-            $types = ['jpg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp', 'tif' => 'image/tiff', 'heic' => 'image/heic'];
-            servir_fichier(chemin_original($o), $types[$o['ext']] ?? 'application/octet-stream', (string) $o['nom'], true);
+            servir_fichier(chemin_original($o), TYPES_IMAGES[$o['ext']] ?? 'application/octet-stream', (string) $o['nom'], true);
         }
     }
     http_response_code(404);
@@ -332,43 +315,18 @@ function repondre_json(array $r): void
 }
 
 /**
- * Ajoute une image. $original : le fichier tel qu'envoyé (absent pour le tour de table, où le navigateur n'envoie
- * que la version allégée) ; $leger : la version allégée faite par le navigateur. Sans elle, le serveur la fait.
- * $garder : photos de soirée, l'original part au Drive. Renvoie '' si c'est bon, sinon le message d'erreur.
+ * Ajoute une image, telle qu'envoyée (rien n'est réduit ni recompressé). Pour les photos de soirée ($garder),
+ * une copie de l'original part aussi en file d'attente pour le Drive. Renvoie '' si c'est bon, sinon le message d'erreur.
  */
-function participant_ajouter_image(array $moi, array $e, ?array $original, ?array $leger, bool $garder): string
+function participant_ajouter_image(array $moi, array $e, ?array $original, bool $garder): string
 {
-    $recu = function (?array $f): bool {
-        return $f !== null && (int) ($f['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK;
-    };
-    if ($garder || !$recu($leger)) {
-        if (!$recu($original)) {
-            return (int) ($original['error'] ?? 0) === UPLOAD_ERR_INI_SIZE ? 'elle dépasse 40 Mo' : 'elle n’est pas arrivée en entier';
-        }
-        if ((int) $original['size'] > ORIGINAL_MAX_OCTETS) {
-            return 'elle dépasse 40 Mo';
-        }
-    }
-    $ext = '';
-    if ($garder) {
-        $ext = type_original((string) $original['tmp_name']);
-        if ($ext === '') {
-            journal_noter_si_possible('Original refusé (pas une image) : ' . mb_substr((string) ($original['name'] ?? ''), 0, 80));
-            return 'ce n’est pas une image (JPG, PNG, WebP, TIFF ou HEIC)';
-        }
-    }
     $erreur = '';
-    $img = ouvrir_image_envoyee($recu($leger) ? $leger : $original, $erreur);
-    if (!$img) {
-        return $ext === 'heic' ? 'ton navigateur n’a pas su la lire : envoie-la en JPG' : mb_strtolower(rtrim($erreur, '.'));
+    $nom = partage_ajouter_original($moi, $e, $original, $erreur);
+    if ($nom === '') {
+        return $erreur;
     }
-    $eid = (string) $e['id'];
-    $nom = $moi['id'] . '-' . bin2hex(random_bytes(4)) . '.jpg';
-    enregistrer_jpeg($img, dossier_partage($eid) . '/' . $nom, 2560, false, 88);
-    enregistrer_jpeg($img, dossier_partage($eid) . '/petit/' . $nom, 600, false, 80);
-    imagedestroy($img);
     if ($garder) {
-        original_ajouter($moi, $e, (string) $original['tmp_name'], (string) ($original['name'] ?? 'image'), $ext, $nom);
+        original_ajouter($moi, $e, dossier_partage((string) $e['id']) . '/' . $nom, (string) ($original['name'] ?? 'image'), pathinfo($nom, PATHINFO_EXTENSION), $nom);
     }
     return '';
 }
@@ -412,7 +370,7 @@ function actions_participant(array $moi, string $action): void
                 if ($deja >= $max) {
                     repondre_json(['erreur' => 'tu as atteint le maximum pour cet apéro', 'plein' => true]);
                 }
-                $erreur = participant_ajouter_image($moi, $e, $_FILES['original'] ?? null, $_FILES['leger'] ?? null, $garder);
+                $erreur = participant_ajouter_image($moi, $e, $_FILES['original'] ?? null, $garder);
                 repondre_json($erreur === '' ? ['ok' => true] : ['erreur' => $erreur]);
             }
             // Sans le script : le formulaire part en entier, le serveur fait tout.
@@ -423,7 +381,7 @@ function actions_participant(array $moi, string $action): void
                     $resultat = 'participant-trop';
                     break;
                 }
-                if (participant_ajouter_image($moi, $e, $f, null, $garder) !== '') {
+                if (participant_ajouter_image($moi, $e, $f, $garder) !== '') {
                     $resultat = 'participant-partiel';
                     continue;
                 }
@@ -446,7 +404,7 @@ function actions_participant(array $moi, string $action): void
 
         case 'participant-retirer':
             $f = (string) ($_POST['f'] ?? '');
-            if (preg_match('/^' . $mid . '-[a-f0-9]{8}\.jpg$/', $f)) {
+            if (preg_match(MOTIF_PARTAGE, $f, $x) && $x[1] === $mid) {
                 effacer_image_partagee($eid, $f);
                 originaux_retirer(function ($o) use ($eid, $f) {
                     return $o['eid'] === $eid && $o['image'] === $f;
@@ -633,7 +591,7 @@ function page_envoi_participant(array $moi): void
     $soiree = $envoi['usage'] === 'soiree';
     $fige = count($mes) > 0;
     $usages = '';
-    foreach (['travail' => ['Mon travail, pour le tour de table', 'Montré à l’écran, puis effacé un mois après. L’asso ne garde rien.'],
+    foreach (['travail' => ['Mon travail, pour le tour de table', 'Montré à l’écran tel quel, puis effacé un mois après. L’asso ne garde rien.'],
         'soiree' => ['Mes photos d’une soirée Apé’RAW', 'Montrées à l’écran ; les originaux sont gardés dans les archives de l’asso, et peuvent servir à sa communication, toujours créditées.']] as $k => [$titre, $detail]) {
         $usages .= '<label class="carte-choix"><input type="radio" name="usage" value="' . $k . '"' . ($envoi['usage'] === $k ? ' checked' : '') . ($fige && $envoi['usage'] !== $k ? ' disabled' : '') . '><span><b>' . h($titre) . '</b><br>' . h($detail) . '</span></label>';
     }
@@ -656,110 +614,17 @@ function page_envoi_participant(array $moi): void
     $html .= '<div class="panneau"><h2>Mes images · ' . count($mes) . ' sur ' . $max . '</h2>' . ($vignettes !== '' ? '<div class="vignettes">' . $vignettes . '</div>' : '<p class="aide">Aucune image pour l’instant.</p>') . '</div>';
     $reste = $max - count($mes);
     if ($reste > 0) {
-        $html .= '<form method="post" action="/espace/?p=partage" enctype="multipart/form-data" class="panneau" id="envoi-participant" data-reste="' . $reste . '" data-usage="' . $envoi['usage'] . '">
+        $html .= '<form method="post" action="/espace/?p=partage" enctype="multipart/form-data" class="panneau" id="envoi-participant" data-reste="' . $reste . '" data-usage="' . $envoi['usage'] . '" data-fin="participant-fin">
 <h2>Ajouter des images</h2>
 <input type="hidden" name="action" value="participant-images">' . champ_jeton() . '
-<div class="depot"><label for="images">Tes images (encore ' . $reste . ' possible' . ($reste > 1 ? 's' : '') . ')</label><input type="file" id="images" name="images[]" accept="image/*" multiple required>
-<p class="note">' . ($soiree ? 'Des photos de soirée : envoie les originaux, 40 Mo au plus chacun. Une version allégée passe à l’écran, et l’original part dans les archives de l’asso. En wifi, c’est plus rapide.' : 'Ton travail : ton navigateur l’allège pour l’écran, tes originaux restent chez toi.') . ' Le format paysage remplit mieux l’écran.</p></div>
+<div class="depot"><label for="images">Tes images (encore ' . $reste . ' possible' . ($reste > 1 ? 's' : '') . ')</label><input type="file" id="images" name="images[]" accept="image/jpeg,image/png,image/webp" multiple required>
+<p class="note">Tes originaux, tels quels : JPG, PNG ou WebP, 40 Mo au plus chacun. Rien n’est réduit ni recompressé, c’est ton fichier qui passe à l’écran' . ($soiree ? ', et une copie part dans les archives de l’asso.' : ', puis il est effacé un mois après l’apéro.') . ' Le format paysage remplit mieux l’écran. En wifi, c’est plus rapide.</p></div>
 <div class="boutons"><button type="submit" class="bouton plein">Envoyer</button><span class="aide" id="etat-envoi" role="status"></span></div>
-</form>' . script_envoi_originaux();
+</form>' . script_envoi_originaux('envoi-participant', 'participant-images');
     } else {
         $html .= bandeau('Tu as envoyé le maximum pour cet apéro. Retires-en une pour en mettre une autre' . ($envoi['serie'] ? '.' : ', ou annonce une série (jusqu’à ' . PARTAGE_SERIE_MAX . ').'));
     }
     page('Envoyer mes images', $html, 'partage');
-}
-
-/**
- * Le script d'envoi des participants : une image à la fois, l'original en entier et, à côté,
- * une version allégée faite par le navigateur (le serveur n'a pas à ouvrir un fichier de 45 Mpx).
- * Sans navigateur récent, le formulaire part normalement et le serveur fait la version allégée.
- */
-function script_envoi_originaux(): string
-{
-    return <<<'JS'
-<script>
-(function () {
-  var f = document.getElementById("envoi-participant");
-  if (!f || !window.FormData || !window.XMLHttpRequest || !window.Promise || !window.URL || !document.createElement("canvas").toBlob) return;
-  var etat = document.getElementById("etat-envoi"), bouton = f.querySelector("button[type=submit]"), champ = f.querySelector("input[type=file]");
-  var reste = parseInt(f.getAttribute("data-reste"), 10) || 0, garder = f.getAttribute("data-usage") === "soiree";
-  function dire(t) { etat.textContent = t; }
-  function rate(t) { dire(t); bouton.disabled = false; }
-  function alleger(fichier) {
-    return new Promise(function (ok) {
-      var url = URL.createObjectURL(fichier), img = new Image();
-      img.onload = function () {
-        try {
-          var r = Math.min(1, 2560 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
-          c.width = Math.max(1, Math.round(img.naturalWidth * r)); c.height = Math.max(1, Math.round(img.naturalHeight * r));
-          var x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
-          URL.revokeObjectURL(url);
-          c.toBlob(function (b) { c.width = c.height = 0; ok(b); }, "image/jpeg", 0.88);
-        } catch (e) { URL.revokeObjectURL(url); ok(null); }
-      };
-      img.onerror = function () { URL.revokeObjectURL(url); ok(null); };
-      img.src = url;
-    });
-  }
-  function poster(d, suivi) {
-    return new Promise(function (ok) {
-      var xhr = new XMLHttpRequest();
-      xhr.open("POST", f.action);
-      xhr.setRequestHeader("X-Aperaw", "envoi");
-      xhr.timeout = 300000;
-      if (suivi) xhr.upload.onprogress = function (e) { if (e.lengthComputable) suivi(Math.round(e.loaded / e.total * 100)); };
-      xhr.onload = function () { var r = null; try { r = JSON.parse(xhr.responseText); } catch (e) {} ok(r || { erreur: "Le serveur n’a pas accepté l’envoi (code " + xhr.status + ")." }); };
-      xhr.onerror = function () { ok({ erreur: "La connexion a coupé pendant l’envoi. Réessaie, si possible en wifi." }); };
-      xhr.ontimeout = function () { ok({ erreur: "L’envoi est trop long : la connexion est lente. Réessaie en wifi." }); };
-      xhr.send(d);
-    });
-  }
-  f.addEventListener("submit", function (ev) {
-    var liste = Array.prototype.slice.call(champ.files || []);
-    if (!liste.length) return;
-    ev.preventDefault();
-    if (liste.length > reste) { dire("Tu peux encore en envoyer " + reste + " : choisis-en moins."); return; }
-    for (var k = 0; garder && k < liste.length; k++) {
-      if (liste[k].size > 40 * 1024 * 1024) { dire("« " + liste[k].name + " » dépasse 40 Mo. Choisis une version plus légère."); return; }
-    }
-    bouton.disabled = true;
-    var i = 0, arrivees = 0, soucis = [];
-    function suivant() {
-      if (i >= liste.length) { fin(); return; }
-      var n = "Image " + (i + 1) + " sur " + liste.length;
-      dire(n + " : préparation…");
-      alleger(liste[i]).then(function (leger) {
-        var d = new FormData();
-        d.append("action", "participant-images");
-        d.append("jeton", f.querySelector("input[name=jeton]").value);
-        if (leger) d.append("leger", leger, "leger.jpg");
-        if (garder || !leger) {
-          if (liste[i].size > 40 * 1024 * 1024) return { erreur: "elle dépasse 40 Mo" };
-          d.append("original", liste[i], liste[i].name);
-        }
-        return poster(d, function (p) { dire(n + " : envoi " + p + " %"); });
-      }).then(function (r) {
-        if (r && r.ok) { arrivees++; } else { soucis.push("« " + liste[i].name + " » : " + ((r && r.erreur) || "pas arrivée")); }
-        if (r && r.plein) { i = liste.length; } else { i++; }
-        suivant();
-      });
-    }
-    function fin() {
-      if (!arrivees) { rate(soucis.join(" ") || "Rien n’est arrivé. Réessaie."); return; }
-      dire("C’est arrivé, on vérifie…");
-      var d = new FormData();
-      d.append("action", "participant-fin");
-      d.append("jeton", f.querySelector("input[name=jeton]").value);
-      d.append("n", String(arrivees));
-      poster(d).then(function () {
-        window.location = "/espace/?p=partage&ok=" + (soucis.length ? "participant-partiel" : "participant-images") + "&n=" + arrivees;
-      });
-    }
-    suivant();
-  });
-})();
-</script>
-JS;
 }
 
 function page_profil_participant(array $moi, array $erreurs = [], array $erreurs_mdp = [], string $erreur_photo = ''): void
