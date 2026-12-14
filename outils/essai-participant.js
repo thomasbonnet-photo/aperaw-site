@@ -202,6 +202,19 @@ async function creerParticipant(page, prenom, nom, email, insta) {
   await bureau.goto(`${BASE}/espace/?p=partages`);
   const pi = await bureau.textContent('main');
   verif(pi.includes('Participant') && pi.includes('Julie Martin · @julie.photo') && pi.includes('Série'), 'Images de l’apéro : « Participant », le crédit, « Série »');
+  const z = await bureau.request.get(`${BASE}/espace/?p=zip&id=${eid}`);
+  const zipf = path.join(T, 'apero.zip'); fs.writeFileSync(zipf, await z.body());
+  const contenu = JSON.parse(execSync(`python3 -I -c "
+import zipfile, hashlib, sys, json
+z = zipfile.ZipFile(sys.argv[1])
+print(json.dumps({i.filename: [i.compress_type, hashlib.sha256(z.read(i)).hexdigest()] for i in z.infolist()}))
+" ${zipf}`).toString());
+  const noms = Object.keys(contenu);
+  verif(noms.includes('00 Ordre de passage.txt') && noms.some(n => /^01 Julie Martin - 01\.jpg$/.test(n)), 'le zip : « 00 Ordre de passage.txt », puis « 01 Julie Martin - 01.jpg »…');
+  const sources = new Set(fs.readdirSync(T).filter(f => f.endsWith('.jpg')).map(f => sha(path.join(T, f))));
+  const images = Object.entries(contenu).filter(([n]) => !n.endsWith('.txt'));
+  verif(images.length === 9 && images.every(([, [, h]]) => sources.has(h)), `le zip contient les ${images.length} originaux, à l’octet près`);
+  verif(Object.entries(contenu).filter(([n]) => !n.endsWith('.txt')).every(([, [c]]) => c === 0), 'les images y sont rangées telles quelles, sans recompression');
   await bureau.goto(`${BASE}/espace/?p=ecran&id=${eid}`);
   verif((await bureau.content()).includes('Julie Martin · @julie.photo'), 'le diaporama crédite « Julie Martin · @julie.photo »');
   await bureau.goto(`${BASE}/espace/?p=annuaire`);

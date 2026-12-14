@@ -548,7 +548,7 @@ function aperos_avec_images(): array
 function page_partages(): void
 {
     nettoyer_partages();
-    $html = titre_page('Bureau', 'Images de l’apéro', 'Les images déposées par les membres et les participants, prêtes pour l’écran. Le partage ferme à midi le jour de l’apéro ; les images sont effacées un mois après.') . messages_ok();
+    $html = titre_page('Bureau', 'Images de l’apéro', 'Les images déposées par les membres et les participants, en originaux. Le partage ferme à midi le jour de l’apéro : téléchargez le zip après, pour la soirée. Les images sont effacées du site un mois après.') . messages_ok();
     foreach (aperos_avec_images() as $eid => $e) {
         $par = images_partagees((string) $eid);
         $infos = infos_partage((string) $eid);
@@ -556,7 +556,7 @@ function page_partages(): void
         $num = numero_edition($e);
         $html .= '<div class="panneau"><p class="surtitre">' . h(trim(date_courte($e['date']) . ($num !== '' ? ' · ' . $num : ''))) . '</p><h2>' . h(agenda_typo((string) $e['titre'])) . ' · ' . $total . ' image' . ($total > 1 ? 's' : '') . '</h2>';
         if ($total) {
-            $html .= '<p class="aide">Dans l’ordre de passage : le premier qui a déposé passe le premier.</p><p class="boutons"><a class="bouton plein" href="?p=ecran&amp;id=' . rawurlencode((string) $eid) . '" target="_blank" rel="noopener">Lancer le diaporama</a><a class="bouton" href="?p=zip&amp;id=' . rawurlencode((string) $eid) . '">Tout télécharger (.zip)</a></p>';
+            $html .= '<p class="aide">Dans l’ordre de passage : le premier qui a déposé passe le premier. Le zip contient les originaux, tels qu’envoyés, numérotés dans cet ordre, avec un fichier « Ordre de passage ».</p><p class="boutons"><a class="bouton plein" href="?p=zip&amp;id=' . rawurlencode((string) $eid) . '">Télécharger les originaux (.zip)</a><a class="bouton" href="?p=ecran&amp;id=' . rawurlencode((string) $eid) . '" target="_blank" rel="noopener">Aperçu en diaporama</a></p>';
             foreach ($par as $mid => $noms) {
                 $m = membre((string) $mid);
                 $html .= '<div class="ligne-carte"><div class="quoi">' . ($m ? avatar($m) . '<div class="nom">' . (est_participant($m) ? '<span class="tag gris">Participant</span>' . h(credit($m)) : h(nom_complet($m))) . (!empty($infos[$mid]['serie']) ? ' <span class="tag vert">Série</span>' : '') . (($infos[$mid]['usage'] ?? '') === 'soiree' ? ' <span class="tag">Photos de soirée · originaux au Drive</span>' : '') . '</div>' : '<div class="nom">Ancien membre</div>') . '</div><div class="quand">' . count($noms) . ' image' . (count($noms) > 1 ? 's' : '') . '</div></div>'
@@ -662,6 +662,7 @@ function envoyer_zip(string $eid): void
     if (!$par || !class_exists('ZipArchive')) {
         aller('/espace/?p=partages&ok=introuvable');
     }
+    @set_time_limit(300);  // des originaux : plusieurs centaines de Mo pour un apéro chargé
     creer_dossier(fichier('tmp'));
     $tmp = fichier('tmp/zip-' . bin2hex(random_bytes(6)) . '.zip');
     $zip = new ZipArchive();
@@ -672,7 +673,8 @@ function envoyer_zip(string $eid): void
     foreach ($par as $mid => $noms) {
         $m = membre((string) $mid);
         $niv = (string) ($infos[$mid]['niveau'] ?? '');
-        $ordre .= sprintf('%02d', $k) . ' · ' . ($m ? nom_complet($m) : 'membre') . ' · ' . count($noms) . " image(s)\n"
+        $genre = (!empty($infos[$mid]['serie']) ? ' · une série' : '') . (($infos[$mid]['usage'] ?? '') === 'soiree' ? ' · photos de soirée' : '') . ($m && est_participant($m) ? ' · participant' : '');
+        $ordre .= sprintf('%02d', $k) . ' · ' . ($m ? (est_participant($m) ? credit($m) : nom_complet($m)) : 'membre') . ' · ' . count($noms) . ' image(s)' . $genre . "\n"
             . '   ' . (isset(NIVEAUX_RETOUR[$niv]) ? 'Niveau ' . $niv . ' : « ' . NIVEAUX_RETOUR[$niv][0] . ' » ' . NIVEAUX_RETOUR[$niv][1] : 'Niveau pas choisi') . "\n"
             . (($infos[$mid]['texte'] ?? '') !== '' ? '   « ' . str_replace("\n", ' ', (string) $infos[$mid]['texte']) . " »\n" : '') . "\n";
         $k++;
@@ -684,7 +686,9 @@ function envoyer_zip(string $eid): void
         $qui = $m ? nom_complet($m) : 'membre';
         $qui = trim((string) preg_replace('/[^\p{L}\p{N} \'’-]+/u', '', $qui));
         foreach ($noms as $i => $nom) {
-            $zip->addFile(dossier_partage($eid) . '/' . $nom, sprintf('%02d %s - %d.%s', $k, $qui, $i + 1, pathinfo($nom, PATHINFO_EXTENSION)));
+            $dans = sprintf('%02d %s - %02d.%s', $k, $qui, $i + 1, pathinfo($nom, PATHINFO_EXTENSION));
+            $zip->addFile(dossier_partage($eid) . '/' . $nom, $dans);
+            $zip->setCompressionName($dans, ZipArchive::CM_STORE);  // les images sont rangées telles quelles, sans être recompressées
         }
         $k++;
     }
