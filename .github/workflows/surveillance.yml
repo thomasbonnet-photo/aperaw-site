@@ -1,6 +1,7 @@
 # Apé'RAW · la surveillance du site.
 # Toutes les 15 minutes, GitHub ouvre les pages clés d'aperawangers.fr et la page de santé.
-# Si quelque chose ne va pas, la vérification passe au rouge et GitHub envoie un mail.
+# Si quelque chose ne va pas, elle revérifie une minute plus tard : une coupure de quelques secondes
+# chez l'hébergeur ne déclenche pas d'alerte. Si ça rate encore, la vérification passe au rouge et GitHub envoie un mail.
 # On peut aussi la lancer à la main : onglet Actions › Surveillance du site › Run workflow.
 name: Surveillance du site
 
@@ -19,4 +20,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Vérifier aperawangers.fr
-        run: bash outils/surveiller.sh https://aperawangers.fr
+        run: |
+          if bash outils/surveiller.sh https://aperawangers.fr; then exit 0; fi
+          echo
+          echo "Première vérification ratée : nouvel essai dans 60 secondes."
+          sleep 60
+          bash outils/surveiller.sh https://aperawangers.fr
