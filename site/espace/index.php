@@ -1,7 +1,7 @@
 <?php
 // Apé'RAW · l'espace membre (https://aperawangers.fr/espace/).
 // Devenir membre ici, c'est adhérer à l'asso. Chaque membre a son compte : profil et photo, adhésion,
-// partage d'images de l'apéro, inscriptions, annuaire. Le bureau a en plus : tableau de bord, membres,
+// partage d'images de l'apéro, photos de soirée pour le Drive de l'asso, inscriptions, annuaire. Le bureau a en plus : tableau de bord, membres,
 // dates et éditions, images de l'apéro, écrire aux membres, réunions, documents.
 declare(strict_types=1);
 require __DIR__ . '/_base.php';
@@ -10,6 +10,7 @@ require __DIR__ . '/_bureau.php';
 require __DIR__ . '/_calendrier.php';
 require __DIR__ . '/_publications.php';
 require __DIR__ . '/_participant.php';
+require __DIR__ . '/_soiree.php';
 
 header('X-Robots-Tag: noindex, nofollow');
 header('Cache-Control: no-store');
@@ -421,6 +422,11 @@ if ($methode === 'POST') {
             retirer_membre_partout((string) $moi['id']);
             deconnecter();
             page('Compte supprimé', '<h1>C’est fait</h1><p class="aide">Ton compte est supprimé, avec ta photo et tes images. Au plaisir de te voir à l’apéro !</p><p><a class="bouton" href="' . h(agenda_lien('accueil')) . '">Retour au site</a></p>');
+            break;
+
+        case 'soiree-photos':
+        case 'soiree-fin':
+            actions_soiree($moi, $action);
             break;
 
         case 'partage':
@@ -1002,11 +1008,14 @@ if ($methode === 'POST') {
 
 $id = (string) ($_GET['id'] ?? '');
 if (est_participant($moi) && !in_array($p, ['', 'partage', 'profil', 'quitter'], true)) {
-    aller('/espace/');
+    aller($p === 'photos-soiree' ? '/espace/?p=partage' : '/espace/');  // ses photos de soirée passent par « Envoyer mes images »
 }
 switch ($p) {
     case 'partage':
         page_partage($moi);
+        break;
+    case 'photos-soiree':
+        page_photos_soiree($moi);
         break;
     case 'rendez-vous':
         page_rendez_vous($moi);

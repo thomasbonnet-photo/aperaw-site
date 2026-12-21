@@ -311,6 +311,7 @@ function page_accueil(array $moi): void
             $miennes .= ligne_rdv($e, $numeros, '<a class="bouton" href="?p=rendez-vous">Gérer</a>');
         }
     }
+    $html .= '<div class="panneau"><h2>Des photos d’une soirée ?</h2><p class="aide">Tu as shooté pendant un apéro ? Envoie tes photos au bureau, plutôt que sur WhatsApp : elles partent en entier dans le Drive de l’asso.</p><p><a class="bouton" href="?p=photos-soiree">Envoyer mes photos de soirée</a></p></div>';
     $html .= '<div class="panneau"><h2>Mes inscriptions</h2>' . ($miennes !== '' ? '<div>' . $miennes . '</div>' : '<p class="aide">Aucune pour l’instant. <a href="?p=rendez-vous">Voir les rendez-vous ouverts aux inscriptions</a>.</p>') . '</div>';
     page('Accueil', $html, 'accueil');
 }

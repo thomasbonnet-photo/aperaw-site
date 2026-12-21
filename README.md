@@ -28,7 +28,7 @@ Pour regarder sans serveur : `python3 source/build.py --apercu`, puis ouvrir `ap
 ## L’espace membre
 
 - Adresse : https://aperawangers.fr/espace/ — chaque membre a son compte (adhérer = avoir un compte). Le bureau voit en plus sa partie « Bureau ».
-- Chaque membre : accueil (prochain apéro et son numéro d’édition, adhésion), partage d’images de l’apéro (5 par personne, ou une série de 20 avec un titre, jusqu’à midi le jour même), rendez-vous et inscriptions, annuaire, profil avec photo.
+- Chaque membre : accueil (prochain apéro et son numéro d’édition, adhésion), partage d’images de l’apéro (5 par personne, ou une série de 20 avec un titre, jusqu’à midi le jour même), photos de soirée pour le Drive de l’asso (voir plus bas), rendez-vous et inscriptions, annuaire, profil avec photo.
 - Le bureau : tableau de bord, membres (demandes à accepter ou refuser, invitations, récap des profils, correction de la présentation seulement), dates et éditions, images de l’apéro (diaporama plein écran, zip), écrire aux membres, réunions du bureau (alerte par mail au bureau), documents de l’asso.
 - Les dates saisies s’affichent tout de suite sur la page Agenda et en haut de l’accueil ; une date passée disparaît toute seule. Sans date saisie, le site lit `source/dates-depart.json`, puis à défaut annonce le prochain 2e mercredi du mois.
 - Les données sont hors du site, dans `/home/both7533/aperaw-donnees/` : `membres.json`, `dates.json`, `inscriptions.json`, `reglages.json` (clé secrète, repère des éditions), `reunions.json`, `documents.json` et `documents/`, `photos/`, `partages/` (effacés un mois après l’apéro), `envois.json`, `sauvegardes/`. Une mise à jour du site ne les touche pas.
@@ -38,6 +38,16 @@ Pour regarder sans serveur : `python3 source/build.py --apercu`, puis ouvrir `ap
 - Après connexion, on revient à la page demandée ; sinon le bureau arrive sur son tableau de bord. Sur téléphone, l'accueil du bureau a aussi les boutons « Tableau de bord » et « Images de l'apéro » (le menu y est replié).
 - Le calendrier de l'asso (bureau › Calendrier de l'asso, et un résumé sur le tableau de bord) : la création, chaque mois (trésorerie, contrôle du site), chaque année (AG à l'apéro de décembre, comptes, convocation, déclarations), et ce qui ne vient que si besoin (subvention, buvette, statuts…). Chaque échéance se coche « Fait » (`aperaw-donnees/calendrier.json`) ; le menu compte celles en retard. La liste se modifie dans `source/espace/_calendrier.php`. Les mêmes rendez-vous sont dans l'agenda Google de Thomas.
 - Les images partagées pour l’apéro sont gardées telles qu’envoyées : rien n’est réduit ni recompressé, c’est l’original qui passe à l’écran (JPG, PNG ou WebP, 40 Mo au plus chacune). Le navigateur les envoie une à la fois, avec l’avancement affiché et un message clair si la connexion coupe ; le serveur fait seulement une vignette de 600 px pour les listes. Le zip du bureau contient les originaux. Seule la photo de profil est réduite (un carré de 480 px).
+
+## Les photos de soirée des membres
+
+- Pour la com’ de l’asso : un membre a fait des photos pendant une soirée et les envoie au bureau, au lieu de WhatsApp. Le lien court à donner : https://aperawangers.fr/photos-soiree (ou `/espace/?p=photos-soiree` ; sans être connecté, on y revient après la connexion). Le menu des membres a « Photos de soirée », et l’accueil un bouton.
+- Le membre choisit la soirée (les 8 dernières passées, la plus récente d’abord), dépose ses originaux tels quels (JPG, PNG ou WebP, 40 Mo au plus chacun, 300 par soirée, `SOIREE_MAX`) et coche l’accord : les photos servent à l’association, à sa communication notamment, toujours créditées à son nom, et les personnes reconnaissables sont d’accord. Le serveur refuse tout envoi sans l’accord.
+- Les originaux partent dans le Drive par le même pont que ceux des participants (voir plus bas) : « Originaux envoyés via le site › Prénom Nom · Apé’RAW du 9 décembre 2026 ». Rien ne passe à l’écran, rien ne compte pour le tour de table.
+- À la fin d’un envoi : un seul mail aux autres membres du bureau (qui envoie, combien, quelle soirée, le lien du Drive ; « Répondre » écrit au membre), et un « bien reçu » au membre. La page montre ses envois : « en route vers le Drive » ou « dans le Drive ».
+- Chaque envoi est noté dans `aperaw-donnees/photos-soiree.json` (membre, soirée, nombre, date, texte de l’accord accepté).
+- Un participant qui ouvre le lien est renvoyé vers son « Envoyer mes images », où il choisit déjà « mes photos d’une soirée ».
+- Le code : `source/espace/_soiree.php`. L’essai : `node outils/essai-soiree.js`.
 
 ## L’espace participant
 
@@ -68,7 +78,7 @@ Dans l’espace du bureau, menu « Publications Insta » : le calendrier de @ape
 
 ## Maintenance
 
-- **Avant chaque mise en ligne** : `python3 source/build.py`, puis `node outils/essai-espace.js` et `node outils/essai-participant.js` (il faut Playwright). L'essai joue l'espace membre sur un téléphone simulé : connexion, partage de photos de 12 à 45 Mpx, photo de profil, envoi trop lourd, page qui plante. Tout doit être vert.
+- **Avant chaque mise en ligne** : `python3 source/build.py`, puis `node outils/essai-espace.js`, `node outils/essai-participant.js` et `node outils/essai-soiree.js` (il faut Playwright). L'essai joue l'espace membre sur un téléphone simulé : connexion, partage de photos de 12 à 45 Mpx, photo de profil, envoi trop lourd, page qui plante. Tout doit être vert.
 - **La surveillance** (`.github/workflows/surveillance.yml`, `outils/surveiller.sh`) : toutes les 15 minutes, GitHub ouvre l'accueil, l'agenda, la galerie, l'espace membre, une photo et la page de santé, et vérifie la redirection https et le certificat. Si quelque chose ne va pas, la vérification passe au rouge et GitHub envoie un mail. À la main : onglet Actions › Surveillance du site › Run workflow. Sur un dépôt public, GitHub met en pause les tâches planifiées après 60 jours sans changement : il suffit alors de la réactiver dans l'onglet Actions.
 - **La page de santé** : https://aperawangers.fr/sante répond `ok`, ou le nom de ce qui coince (`donnees`, `fichiers`, `agenda`, `images`, `zip`, `mails`, `disque`, `erreurs`). Elle ne montre aucune donnée.
 - **Le journal** : `aperaw-donnees/journal/erreurs.log`. `ERREUR` : une page a planté (le visiteur voit « Oups, cette page a calé » au lieu d'une page blanche, et la santé passe en alerte pendant une heure). `INFO` : un envoi refusé (trop lourd, image illisible), pour comprendre ce qu'un membre a vécu.

@@ -120,8 +120,8 @@ function nom_fichier_propre(string $nom, string $ext): string
     return mb_substr($base !== '' ? $base : 'image', 0, 80) . '.' . $ext;
 }
 
-/** Met une copie d'un original en file d'attente pour le Drive. $image : le nom de l'image de l'apéro. */
-function original_ajouter(array $m, array $e, string $tmp, string $nom, string $ext, string $image): void
+/** Met une copie d'un original en file d'attente pour le Drive (vrai si c'est fait). $image : le nom de l'image de l'apéro, '' pour une photo de soirée d'un membre. */
+function original_ajouter(array $m, array $e, string $tmp, string $nom, string $ext, string $image): bool
 {
     $id = nouvel_id('o');
     $o = ['id' => $id, 'membre' => (string) $m['id'], 'eid' => (string) $e['id'], 'date' => (string) $e['date'],
@@ -132,12 +132,13 @@ function original_ajouter(array $m, array $e, string $tmp, string $nom, string $
     $dest = chemin_original($o);
     if (!copy($tmp, $dest)) {
         journal_noter_si_possible('Original pas enregistré : ' . $o['nom']);
-        return;
+        return false;
     }
     chmod($dest, 0600);
     modifier_json('originaux.json', function (array &$d) use ($o) {
         $d['liste'][] = $o;
     });
+    return true;
 }
 
 /** Retire de la file les originaux pas encore partis (une image retirée, un compte fermé). Ceux du Drive restent. */

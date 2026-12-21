@@ -1577,6 +1577,7 @@ function page(string $titre, string $contenu, string $actif = ''): void
         ] : [
             'accueil' => ['/espace/', 'Accueil', 0],
             'partage' => ['?p=partage', 'Partage d’images', 0],
+            'photos-soiree' => ['?p=photos-soiree', 'Photos de soirée', 0],
             'rendez-vous' => ['?p=rendez-vous', 'Rendez-vous', 0],
             'annuaire' => ['?p=annuaire', 'Annuaire', 0],
             'profil' => ['?p=profil', 'Mon profil', 0],

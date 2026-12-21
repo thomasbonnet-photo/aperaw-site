@@ -243,6 +243,9 @@ RewriteRule (^|/)(_[^/]*|dates-depart\\.json|\\.user\\.ini)$ - [R=404,L]
 # Le lien court à donner aux participants
 RewriteRule ^participer/?$ /espace/?p=participer [R=302,L]
 
+# Le lien court à donner aux membres pour leurs photos de soirée
+RewriteRule ^photos-soiree/?$ /espace/?p=photos-soiree [R=302,L]
+
 # /agenda.html -> /agenda
 RewriteCond %{THE_REQUEST} \\s/([^.?\\s]+)\\.html[\\s?]
 RewriteRule ^ /%1 [R=301,L]
