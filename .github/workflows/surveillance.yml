@@ -2,6 +2,9 @@
 # Toutes les 15 minutes, GitHub ouvre les pages clés d'aperawangers.fr et la page de santé.
 # Si quelque chose ne va pas, elle revérifie une minute plus tard : une coupure de quelques secondes
 # chez l'hébergeur ne déclenche pas d'alerte. Si ça rate encore, la vérification passe au rouge et GitHub envoie un mail.
+# Le test de sécurité d'o2switch (anti-robots) arrête parfois le robot de GitHub : ce n'est pas une panne.
+# On compte alors les vérifications bloquées d'affilée (fichier .blocages, gardé d'une fois sur l'autre dans le cache
+# de GitHub) et on ne prévient qu'à la 3e, soit environ trois quarts d'heure sans pouvoir vérifier le site.
 # On peut aussi la lancer à la main : onglet Actions › Surveillance du site › Run workflow.
 name: Surveillance du site
 
@@ -19,10 +22,38 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - name: Reprendre le compteur des blocages
+        uses: actions/cache/restore@v4
+        with:
+          path: .blocages
+          key: blocages-${{ github.run_id }}
+          restore-keys: blocages-
       - name: Vérifier aperawangers.fr
         run: |
-          if bash outils/surveiller.sh https://aperawangers.fr; then exit 0; fi
-          echo
-          echo "Première vérification ratée : nouvel essai dans 60 secondes."
-          sleep 60
-          bash outils/surveiller.sh https://aperawangers.fr
+          set +e
+          SEUIL=3
+          avant=$(cat .blocages 2>/dev/null || echo 0)
+          bash outils/surveiller.sh https://aperawangers.fr; r=$?
+          if [ "$r" -ne 0 ]; then
+            echo
+            echo "Première vérification ratée : nouvel essai dans 60 secondes."
+            sleep 60
+            bash outils/surveiller.sh https://aperawangers.fr; r=$?
+          fi
+          if [ "$r" -eq 3 ]; then
+            n=$((avant + 1)); echo "$n" > .blocages
+            if [ "$n" -ge "$SEUIL" ]; then
+              echo "::error::Le test de sécurité d'o2switch a bloqué $n vérifications d'affilée (environ $((n * 15)) minutes) : regarder le site à la main."
+              exit 1
+            fi
+            echo "::warning::Arrêté par le test de sécurité d'o2switch ($n sur $SEUIL avant d'alerter) : pas une panne du site."
+            exit 0
+          fi
+          echo 0 > .blocages
+          exit "$r"
+      - name: Garder le compteur des blocages
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .blocages
+          key: blocages-${{ github.run_id }}

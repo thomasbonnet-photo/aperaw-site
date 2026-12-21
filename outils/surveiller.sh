@@ -3,7 +3,7 @@
 # Lancé toutes les 15 minutes par GitHub (.github/workflows/surveillance.yml), ou à la main :
 #   bash outils/surveiller.sh                 -> le site en ligne
 #   bash outils/surveiller.sh http://127.0.0.1:8899   -> un site lancé en local
-# Si un contrôle rate, le script s'arrête en erreur et GitHub envoie un mail.
+# Si un contrôle rate, le script s'arrête en erreur (code 1). Arrêté par le test de sécurité d'o2switch : code 3.
 set -u
 BASE="${1:-https://aperawangers.fr}"
 LENT=5            # secondes : au-delà, une page est jugée trop lente
@@ -18,6 +18,15 @@ note() {  # note <ok|alerte|rate> <contrôle> <détail>
   printf '%s %-28s %s\n' "$signe" "$2" "$3"
   echo "| $2 | $signe | $3 |" >> "$resume"
 }
+
+# Le test de sécurité d'o2switch (anti-robots) arrête parfois le robot de GitHub : toutes les pages répondent alors
+# « 503 · Test de sécurité / Security check ». Ce n'est pas une panne du site : on le dit, et on s'arrête avec le code 3.
+# Le workflow ne prévient que si ça dure (voir .github/workflows/surveillance.yml).
+if curl -s -L --max-time 30 "$BASE/" 2>/dev/null | grep -q 'Security check'; then
+  note alerte "Test de sécurité d'o2switch" "le robot de GitHub est arrêté par la protection anti-robots de l'hébergeur : le site n'a pas pu être vérifié cette fois"
+  echo; echo "Bloqué par le test de sécurité d'o2switch : ce n'est pas une panne du site."
+  exit 3
+fi
 
 # page <adresse> <nom> <texte attendu>
 page() {
