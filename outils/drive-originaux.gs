@@ -38,10 +38,16 @@ function ranger() {
       liste.forEach(function (o) { vus[o.id] = true; });
       for (let i = 0; i < liste.length && Date.now() - debut < 4 * 60 * 1000; i++) {
         const o = liste[i];
+        let message;
         try {
-          demander({ quoi: 'fait', id: o.id, drive: rangerUn(parent, o) });
+          message = { quoi: 'fait', id: o.id, drive: rangerUn(parent, o) };
         } catch (err) {
-          demander({ quoi: 'fait', id: o.id, erreur: String(err).slice(0, 200) });
+          message = { quoi: 'fait', id: o.id, erreur: String(err).slice(0, 200) };
+        }
+        try {
+          demander(message);
+        } catch (err) {  // le site n'a pas pu être prévenu : le prochain passage le fera, sans ranger l'image deux fois
+          Logger.log(o.nom + ' : ' + err);
         }
       }
     }
@@ -76,8 +82,21 @@ function demander(message) {
 
 // La protection d'o2switch (Tiger Protect) renvoie d'abord un cookie et redirige vers la même adresse,
 // comme pour un navigateur : on garde le cookie et on refait la demande avec lui.
+// Google change parfois d'adresse d'une demande à l'autre : le cookie n'est alors plus reconnu, et le site
+// redirige de nouveau. Dans ce cas on repart de zéro, sans cookie, après une petite pause.
+const REPRISES = 8;
 let COOKIES = {};
 function chercher(url, options) {
+  for (let k = 0; k < REPRISES; k++) {
+    const r = chercherUneFois(url, options);
+    if (r && r.getResponseCode() !== 503) return r;  // 503 : le « test de sécurité » d'o2switch
+    COOKIES = {};
+    Utilities.sleep(500 + 500 * k);
+  }
+  throw new Error('la protection d’o2switch bloque le script (' + REPRISES + ' essais)');
+}
+
+function chercherUneFois(url, options) {
   for (let essai = 0; essai < 4; essai++) {
     const entetes = Object.assign({}, options.headers || {});
     const c = Object.keys(COOKIES).map(function (k) { return k + '=' + COOKIES[k]; }).join('; ');
@@ -94,5 +113,5 @@ function chercher(url, options) {
     const loc = h.Location || h.location;
     if (loc) url = loc.indexOf('http') === 0 ? loc : SITE + loc;
   }
-  throw new Error('le site redirige sans fin');
+  return null;  // redirigé sans fin
 }
