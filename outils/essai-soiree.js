@@ -133,6 +133,7 @@ function verif(cond, quoi) { console.log((cond ? '  ✓ ' : '  ✗ ') + quoi); c
   verif(sha(path.join(dossier, 'reflex-24mp.jpg')) === sha(path.join(T, 'reflex-24mp.jpg')), 'l’original est identique, octet pour octet');
 
   console.log('== « Photos reçues », côté bureau');
+  fs.unlinkSync(path.join(DONNEES, 'originaux-petit', fs.readdirSync(path.join(DONNEES, 'originaux-petit'))[0]));  // une vignette manque : elle se refait toute seule
   await bureau.goto(`${BASE}/espace/?p=bureau`);
   verif((await bureau.textContent('main')).includes('Dernier envoi : Claire Durand, 3 photos'), 'le tableau de bord annonce l’envoi');
   await bureau.click('main a[href="?p=photos-recues"]');

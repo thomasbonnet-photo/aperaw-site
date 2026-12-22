@@ -132,6 +132,9 @@ function servir_photo_recue(string $id, bool $petit): void
     foreach (originaux() as $o) {
         if ($o['id'] === $id) {
             if ($petit) {
+                if (!is_file(chemin_vignette_original($id)) && is_file(chemin_original($o))) {
+                    original_vignette($o);  // envoyée avant cette page, ou vignette ratée à l'arrivée : on la fait maintenant
+                }
                 servir_fichier(chemin_vignette_original($id), 'image/jpeg');
             }
             if (is_file(chemin_original($o))) {
