@@ -28,7 +28,7 @@ fs.writeFileSync(path.join(DONNEES, 'dates.json'), JSON.stringify({ modifie: '20
 ] }));
 const PORT = 8896, BASE = `http://127.0.0.1:${PORT}`;
 const php = spawn('php', ['-d', 'memory_limit=512M', '-d', 'upload_max_filesize=40M', '-d', 'post_max_size=210M',
-  '-d', 'display_errors=0', '-d', 'log_errors=1', '-d', `error_log=${LOG}`, '-S', `127.0.0.1:${PORT}`, '-t', SITE],
+  '-d', 'display_errors=0', '-d', 'log_errors=1', '-d', `error_log=${LOG}`, '-S', `127.0.0.1:${PORT}`, '-t', SITE, path.join(__dirname, 'routeur-essai.php')],
   { env: { ...process.env, PHP_CLI_SERVER_WORKERS: '4', APERAW_DONNEES: DONNEES, APERAW_JOURNAL_MAILS: MAILS, APERAW_SITE: BASE,
     APERAW_AUJOURDHUI: '2026-12-21', APERAW_MAINTENANT: '2026-12-21 23:00' }, stdio: 'ignore' });
 

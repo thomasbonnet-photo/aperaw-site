@@ -149,7 +149,7 @@ function script_envoi_soiree(): string
   function poster(d, suivi) {
     return new Promise(function (fait) {
       var xhr = new XMLHttpRequest();
-      xhr.open("POST", f.action);
+      xhr.open("POST", f.getAttribute("action"));  // pas f.action : le champ caché « action » prendrait sa place
       xhr.setRequestHeader("X-Aperaw", "envoi");
       xhr.timeout = 600000;
       if (suivi) xhr.upload.onprogress = function (e) { if (e.lengthComputable) suivi(Math.round(e.loaded / e.total * 100)); };

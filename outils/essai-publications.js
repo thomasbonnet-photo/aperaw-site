@@ -11,7 +11,7 @@ const T = fs.mkdtempSync(path.join(require('os').tmpdir(), 'aperaw-publi-')), DO
 fs.mkdirSync(DONNEES);
 fs.writeFileSync(path.join(DONNEES, 'premiere-fois.txt'), 'cle-essai-tres-longue-123456');
 const PORT = 8897, BASE = `http://127.0.0.1:${PORT}`;
-const php = spawn('php', ['-d', 'display_errors=0', '-d', 'log_errors=1', '-d', `error_log=${LOG}`, '-S', `127.0.0.1:${PORT}`, '-t', SITE],
+const php = spawn('php', ['-d', 'display_errors=0', '-d', 'log_errors=1', '-d', `error_log=${LOG}`, '-S', `127.0.0.1:${PORT}`, '-t', SITE, path.join(__dirname, 'routeur-essai.php')],
   { env: { ...process.env, APERAW_DONNEES: DONNEES, APERAW_JOURNAL_MAILS: path.join(T, 'mails.txt'), APERAW_SITE: BASE, APERAW_AUJOURDHUI: '2026-12-14' }, stdio: 'ignore' });
 
 const attendre = ms => new Promise(r => setTimeout(r, ms));

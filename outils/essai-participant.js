@@ -25,7 +25,7 @@ fs.writeFileSync(path.join(DONNEES, 'drive.json'), JSON.stringify({ cle: 'cle-es
 const PORT = 8897, BASE = `http://127.0.0.1:${PORT}`;
 // Le lundi 11 janvier 2027 à 10 h : deux jours avant l'apéro du 13, le jour du mail aux participants.
 const php = spawn('php', ['-d', 'memory_limit=512M', '-d', 'upload_max_filesize=40M', '-d', 'post_max_size=210M',
-  '-d', 'display_errors=0', '-d', 'log_errors=1', '-d', `error_log=${LOG}`, '-S', `127.0.0.1:${PORT}`, '-t', SITE],
+  '-d', 'display_errors=0', '-d', 'log_errors=1', '-d', `error_log=${LOG}`, '-S', `127.0.0.1:${PORT}`, '-t', SITE, path.join(__dirname, 'routeur-essai.php')],
   { env: { ...process.env, PHP_CLI_SERVER_WORKERS: '4', APERAW_DONNEES: DONNEES, APERAW_JOURNAL_MAILS: MAILS, APERAW_SITE: BASE,
     APERAW_AUJOURDHUI: '2027-01-11', APERAW_MAINTENANT: '2027-01-11 10:00' }, stdio: 'ignore' });
 

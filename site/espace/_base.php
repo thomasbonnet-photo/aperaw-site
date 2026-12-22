@@ -629,7 +629,7 @@ window.aperawEnvoi = function (f, max, qualite) {
       d.delete(champ.name);
       prets.forEach(function (x) { d.append(champ.name, x, x.name); });
       var xhr = new XMLHttpRequest();
-      xhr.open("POST", f.action);
+      xhr.open("POST", f.getAttribute("action"));  // pas f.action : le champ caché « action » prendrait sa place
       xhr.timeout = 180000;
       xhr.upload.onprogress = function (e) { if (e.lengthComputable) dire("Envoi… " + Math.round(e.loaded / e.total * 100) + " %"); };
       xhr.onload = function () {
@@ -669,7 +669,7 @@ function script_envoi_originaux(string $id_form, string $ok): string
   function poster(d, suivi) {
     return new Promise(function (fait) {
       var xhr = new XMLHttpRequest();
-      xhr.open("POST", f.action);
+      xhr.open("POST", f.getAttribute("action"));  // pas f.action : le champ caché « action » prendrait sa place
       xhr.setRequestHeader("X-Aperaw", "envoi");
       xhr.timeout = 600000;
       if (suivi) xhr.upload.onprogress = function (e) { if (e.lengthComputable) suivi(Math.round(e.loaded / e.total * 100)); };
