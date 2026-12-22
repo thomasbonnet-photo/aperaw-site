@@ -138,6 +138,7 @@ function original_ajouter(array $m, array $e, string $tmp, string $nom, string $
     modifier_json('originaux.json', function (array &$d) use ($o) {
         $d['liste'][] = $o;
     });
+    original_vignette($o);  // pour la page « Photos reçues » du bureau
     return true;
 }
 
@@ -154,9 +155,7 @@ function originaux_retirer(callable $quels): void
         return $retires;
     });
     foreach ($partis as $o) {
-        if (is_file(chemin_original($o))) {
-            unlink(chemin_original($o));
-        }
+        original_effacer_copie($o);
     }
 }
 
@@ -166,6 +165,11 @@ function originaux_retirer_membre(string $mid): void
         originaux_retirer(function ($o) use ($mid) {
             return $o['membre'] === $mid;
         });
+        foreach (originaux() as $o) {  // déjà dans le Drive : seule la copie du serveur s'en va
+            if ($o['membre'] === $mid) {
+                original_effacer_copie($o);
+            }
+        }
     }
 }
 
@@ -217,7 +221,7 @@ function drive_branche(): bool
 /**
  * Ce que le script Google demande au site, tous les quarts d'heure (POST, JSON, avec la clé) :
  * - « liste » : les originaux qui attendent, avec pour chacun un lien signé pour le télécharger ;
- * - « fait » : un original est rangé dans le Drive (le serveur l'efface), ou n'a pas pu l'être.
+ * - « fait » : un original est rangé dans le Drive (le serveur garde sa copie un mois), ou n'a pas pu l'être.
  * Le site n'appelle jamais Google : c'est le script, au nom de Thomas, qui vient chercher.
  */
 function drive_repondre(): void
@@ -268,9 +272,7 @@ function drive_repondre(): void
             }
             return null;
         });
-        if ($o && $drive !== '' && is_file(chemin_original($o))) {
-            unlink(chemin_original($o));
-        }
+        // La copie du serveur reste un mois, pour la page « Photos reçues » du bureau (originaux_nettoyer).
         if ($o && $drive === '') {
             journal_noter_si_possible('Drive : ' . $o['nom'] . ' pas rangé (' . ($erreur !== '' ? $erreur : 'inconnue') . ')');
         }
@@ -705,7 +707,7 @@ function page_participants(): void
         . (drive_branche() ? '<p><span class="tag vert">Branché</span>' . $partis . ' rangé' . ($partis > 1 ? 's' : '') . ' ces trois derniers mois' . ($attente ? ', ' . $attente . ' en attente (le script passe tous les quarts d’heure)' : '') . '.</p>'
             : '<p><span class="tag rouge">Pas encore branché</span>' . ($attente ? $attente . ' original' . ($attente > 1 ? 'aux attendent' : ' attend') . ' sur le serveur ; ils partiront dès que le Drive sera branché.' : 'Les originaux attendront sur le serveur.') . '</p>')
         . ($bloques ? bandeau(count($bloques) . ' original' . (count($bloques) > 1 ? 'aux ne partent' : ' ne part') . ' pas : « ' . h((string) $bloques[0]['erreur']) . ' ». Ils restent sur le serveur, dans aperaw-donnees/originaux.', true) : '')
-        . '<p><a class="bouton" href="' . DRIVE_DOSSIER . '" target="_blank" rel="noopener">Ouvrir le dossier du Drive</a></p></div>';
+        . '<p><a class="bouton" href="' . DRIVE_DOSSIER . '" target="_blank" rel="noopener">Ouvrir le dossier du Drive</a> <a class="bouton" href="?p=photos-recues">Voir les photos reçues</a></p></div>';
     $ps = participants();
     $e = apero_pour_participant();
     $par = images_partagees((string) $e['id']);

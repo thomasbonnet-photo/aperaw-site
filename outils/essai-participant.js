@@ -150,7 +150,7 @@ async function creerParticipant(page, prenom, nom, email, insta) {
   const ranges = fs.existsSync(dossier) ? fs.readdirSync(dossier).sort() : [];
   verif(ranges.length === 3, 'dans le Drive : « Julie Martin · Apé’RAW du 13 janvier 2027 » avec ' + ranges.join(', '));
   verif(lourdes.every(f => ranges.some(g => sha(path.join(dossier, g)) === sha(f))), 'ce sont les originaux, à l’octet près (EXIF compris)');
-  verif(fs.readdirSync(path.join(DONNEES, 'originaux')).length === 0, 'le serveur ne les garde plus');
+  verif(fs.readdirSync(path.join(DONNEES, 'originaux')).length === 3, 'le serveur garde sa copie un mois, pour « Photos reçues »');
   const interdit = await page.request.get(`${BASE}/espace/?p=original&id=o000000000000&exp=9999999999&s=faux`);
   verif(interdit.status() === 403, 'un original ne se télécharge pas sans signature (HTTP ' + interdit.status() + ')');
 

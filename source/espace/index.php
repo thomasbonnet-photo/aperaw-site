@@ -11,6 +11,7 @@ require __DIR__ . '/_calendrier.php';
 require __DIR__ . '/_publications.php';
 require __DIR__ . '/_participant.php';
 require __DIR__ . '/_soiree.php';
+require __DIR__ . '/_recues.php';
 
 header('X-Robots-Tag: noindex, nofollow');
 header('Cache-Control: no-store');
@@ -1101,6 +1102,15 @@ if ($bureau) {
             break;
         case 'partages':
             page_partages();
+            break;
+        case 'photos-recues':
+            page_photos_recues();
+            break;
+        case 'photo-recue':
+            servir_photo_recue($id, isset($_GET['petit']));
+            break;
+        case 'zip-recues':
+            envoyer_zip_recues((string) ($_GET['envoi'] ?? ''), (int) ($_GET['partie'] ?? 1));
             break;
         case 'ecran':
             page_ecran($id);

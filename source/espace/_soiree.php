@@ -127,7 +127,8 @@ function soiree_prevenir(array $moi, array $e, int $n): void
         }
         envoyer_mail((string) $b['email'], nom_complet($moi) . ' a envoyé ' . $quoi . ' de soirée',
             'Bonjour ' . $b['prenom'] . ",\n\n" . nom_complet($moi) . ' a envoyé ' . $quoi . ' de la soirée du ' . $soiree . ".\n\n"
-            . "Elles arrivent dans le Drive de l’asso d’ici une demi-heure, dans « Originaux envoyés via le site › " . $dossier . " » :\n" . DRIVE_DOSSIER . "\n\n"
+            . "Pour les voir et les télécharger :\n" . site_url() . "/espace/?p=photos-recues\n\n"
+            . "Elles arrivent aussi dans le Drive de l’asso d’ici une demi-heure, dans « Originaux envoyés via le site › " . $dossier . " » :\n" . DRIVE_DOSSIER . "\n\n"
             . nom_complet($moi) . " a accepté qu’elles servent à l’association, à sa communication notamment, toujours créditées « " . credit($moi) . " ».\n", (string) ($moi['email'] ?? ''));
     }
     envoyer_mail((string) $moi['email'], 'Tes photos de soirée sont arrivées',

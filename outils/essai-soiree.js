@@ -131,7 +131,34 @@ function verif(cond, quoi) { console.log((cond ? '  ✓ ' : '  ✗ ') + quoi); c
   const dossier = path.join(DRIVE, 'Claire Durand · Apé’RAW du 9 décembre 2026');
   verif(n === 3 && fs.readdirSync(dossier).length === 3, 'les trois sont dans le Drive');
   verif(sha(path.join(dossier, 'reflex-24mp.jpg')) === sha(path.join(T, 'reflex-24mp.jpg')), 'l’original est identique, octet pour octet');
-  verif(!fs.existsSync(path.join(DONNEES, 'originaux')) || fs.readdirSync(path.join(DONNEES, 'originaux')).length === 0, 'le serveur a effacé ses copies');
+
+  console.log('== « Photos reçues », côté bureau');
+  await bureau.goto(`${BASE}/espace/?p=bureau`);
+  verif((await bureau.textContent('main')).includes('Dernier envoi : Claire Durand, 3 photos'), 'le tableau de bord annonce l’envoi');
+  await bureau.click('main a[href="?p=photos-recues"]');
+  await bureau.waitForSelector('.vignettes');
+  await bureau.evaluate(() => Promise.all([...document.images].map(i => { i.loading = 'eager'; return i.decode().catch(() => {}); })));
+  verif(await bureau.evaluate(() => { const v = [...document.querySelectorAll('.vignettes img')]; return v.length === 3 && v.every(i => i.naturalWidth > 100); }), 'les trois aperçus s’affichent, même une fois dans le Drive');
+  if (process.env.CAPTURE) await bureau.screenshot({ path: process.env.CAPTURE });
+  const zip = await bureau.request.get(`${BASE}/espace/` + await bureau.getAttribute('a[href*="zip-recues"]', 'href'));
+  fs.writeFileSync(path.join(T, 'recues.zip'), await zip.body());
+  fs.mkdirSync(path.join(T, 'dezip'));
+  execSync(`python3 -I -m zipfile -e ${T}/recues.zip ${T}/dezip`);
+  verif(fs.readdirSync(path.join(T, 'dezip')).length === 3 && sha(path.join(T, 'dezip', 'reflex-24mp.jpg')) === sha(path.join(T, 'reflex-24mp.jpg')), 'le zip contient les trois originaux, à l’octet près');
+  const lienPhoto = await bureau.getAttribute('.vignettes a', 'href');
+  const une = await bureau.request.get(`${BASE}/espace/${lienPhoto}`);
+  verif(/attachment/.test(une.headers()['content-disposition'] || '') && une.headers()['content-type'] === 'image/jpeg', 'une photo se télécharge seule');
+  const indiscret = await page.request.get(`${BASE}/espace/${lienPhoto}`);
+  verif(!/^image/.test(indiscret.headers()['content-type'] || ''), 'un simple membre ne peut pas la prendre');
+  await page.goto(`${BASE}/espace/?p=photos-recues`);
+  verif(!(await page.textContent('body')).includes('Tout télécharger'), 'ni ouvrir la page');
+  await page.goto(`${BASE}/espace/?p=photos-soiree`);
+  const j = lire('originaux.json'); j.liste.forEach(o => { o.le = '2026-10-01T10:00:00+02:00'; });
+  const avant = fs.readFileSync(path.join(DONNEES, 'originaux.json'));
+  fs.writeFileSync(path.join(DONNEES, 'originaux.json'), JSON.stringify(j));
+  await bureau.goto(`${BASE}/espace/?p=photos-recues`);
+  verif(fs.readdirSync(path.join(DONNEES, 'originaux')).length === 0 && fs.readdirSync(path.join(DONNEES, 'originaux-petit')).length === 0 && (await bureau.textContent('main')).includes('Dans le Drive seulement'), 'au bout d’un mois, la copie du serveur s’efface et la page renvoie au Drive');
+  fs.writeFileSync(path.join(DONNEES, 'originaux.json'), avant);
   await page.reload();
   verif((await page.textContent('main')).includes('Dans le Drive'), '« Mes envois » : dans le Drive');
 

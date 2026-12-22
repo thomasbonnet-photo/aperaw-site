@@ -373,7 +373,7 @@ function retour_sur(string $q): string
     if (!preg_match('/^p=([a-z-]{1,30})(&(id|e)=[A-Za-z0-9-]{1,60})*$/', $q, $x)) {
         return '';
     }
-    return in_array($x[1], ['image', 'oubli', 'candidature', 'mot-de-passe', 'zip'], true) ? '' : $q;
+    return in_array($x[1], ['image', 'oubli', 'candidature', 'mot-de-passe', 'zip', 'photo-recue', 'zip-recues'], true) ? '' : $q;
 }
 
 function jeton(): string
@@ -1284,6 +1284,9 @@ function entretien_quotidien(): void
     if (function_exists('participants_nettoyer')) {
         participants_nettoyer();
     }
+    if (function_exists('originaux_nettoyer')) {
+        originaux_nettoyer();
+    }
     $repondre = ($b = membres_du_bureau()) ? (string) $b[0]['email'] : '';
     foreach (membres_actifs() as $m) {
         $fe = fin_espace($m);
@@ -1592,6 +1595,7 @@ function page(string $titre, string $contenu, string $actif = ''): void
             'participants' => ['?p=participants', 'Participants', function_exists('participants_qui_veulent_adherer') ? count(participants_qui_veulent_adherer()) : 0],
             'dates' => ['?p=dates', 'Dates et éditions', 0],
             'partages' => ['?p=partages', 'Images de l’apéro', 0],
+            'photos-recues' => ['?p=photos-recues', 'Photos reçues', 0],
             'ecrire' => ['?p=ecrire', 'Écrire aux membres', 0],
             'reunions' => ['?p=reunions', 'Réunions', 0],
             'documents' => ['?p=documents', 'Documents', 0],

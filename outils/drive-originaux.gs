@@ -2,7 +2,7 @@
 // Tous les quarts d'heure, ce script demande au site les originaux envoyés par les participants,
 // les télécharge (lien signé, valable une heure) et les range dans le Drive de l'asso :
 //   Originaux envoyés via le site / Prénom Nom · Apé’RAW du 13 janvier 2027 / image.jpg
-// Puis il dit au site que c'est rangé : le serveur efface sa copie.
+// Puis il dit au site que c'est rangé : le serveur garde sa copie un mois pour le bureau, puis l'efface.
 // Le script n'a pas d'adresse publique : c'est lui qui va chercher, le site ne l'appelle jamais.
 //
 // Installation (une fois, avec le compte Google qui possède le dossier) :

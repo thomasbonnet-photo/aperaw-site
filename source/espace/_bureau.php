@@ -80,6 +80,11 @@ function page_tableau_bord(): void
         $html .= '<p class="aide">Aucune réunion posée. Dès que tu en poses une, le bureau reçoit une alerte par mail.</p><p><a class="bouton" href="?p=reunions">Poser la prochaine réunion</a></p>';
     }
     $html .= '</div>';
+    $recus = envois_recus();
+    if ($recus) {
+        $x = reset($recus);
+        $html .= '<div class="panneau"><h2>Photos reçues</h2><p>Dernier envoi : ' . h($x['credit']) . ', ' . count($x['photos']) . ' photo' . (count($x['photos']) > 1 ? 's' : '') . ', le ' . h(date_courte(substr($x['le'], 0, 10))) . '.</p><p><a class="bouton" href="?p=photos-recues">Voir et télécharger</a></p></div>';
+    }
     $html .= '<div id="calendrier">' . panneau_calendrier() . '</div>';
     $html .= '<div id="publications">' . panneau_publications() . '</div>';
     if ($demandes) {
